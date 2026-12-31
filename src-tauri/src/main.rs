@@ -2,6 +2,7 @@
 
 mod commands;
 mod protocol;
+mod site_check;
 
 use shoka_core::anilist::{AniList, Config, SystemVault};
 use shoka_core::books::OpenBooks;
@@ -32,6 +33,9 @@ const RELEASE_REPO: Option<&str> = option_env!("SHOKA_RELEASE_REPO");
 /// An address to use instead of GitHub's, for testing. Fixed when building for the same reason.
 const RELEASE_STAND_IN: Option<&str> = option_env!("SHOKA_RELEASE_STAND_IN");
 
+/// The only window that may use Shoka's commands and files.
+pub const MAIN_WINDOW: &str = "main";
+
 pub struct App {
     pub lib: Arc<Library>,
     pub engine: Arc<Engine>,
@@ -49,12 +53,12 @@ fn main() {
     }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_denylist(&[site_check::WINDOW]).build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .register_asynchronous_uri_scheme_protocol("shoka", protocol::handle)

@@ -131,6 +131,17 @@ BEGIN
     UPDATE anilist SET state = 'new' WHERE manga_id = NEW.id;
 END;
 ",
+    "
+-- What the tags on a manga's own page say, so that each only has to be looked at once in a while.
+CREATE TABLE looked_at (
+    source_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    -- Empty if there are no tags.
+    adult INTEGER,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (source_id, key)
+) WITHOUT ROWID;
+",
 ];
 
 pub struct Library {

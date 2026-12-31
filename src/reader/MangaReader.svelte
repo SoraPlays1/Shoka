@@ -2,10 +2,11 @@
   import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { api, pageUrl, type Chapter, type Manga, type ReadingMode } from "../lib/api";
-  import { app, errorText } from "../lib/app.svelte";
+  import { app, errorText, siteOf } from "../lib/app.svelte";
   import { t } from "../lib/i18n.svelte";
   import Empty from "../parts/Empty.svelte";
   import Icon from "../parts/Icon.svelte";
+  import SiteCheck from "../parts/SiteCheck.svelte";
   import AutoScroll from "./AutoScroll.svelte";
   import { Magnifier } from "./magnifier.svelte";
   import ReaderFrame from "./ReaderFrame.svelte";
@@ -28,6 +29,7 @@
   /** Past the last page, where the next chapter is offered. */
   let ended = $state(false);
   let failed = $state("");
+  let site = $state("");
   let bars = $state(true);
   const wide = new SvelteSet<number>();
   const broken = new SvelteSet<number>();
@@ -49,7 +51,7 @@
   });
 
   async function load() {
-    failed = "";
+    failed = site = "";
     try {
       const data = await api.manga(mangaId);
       ({ manga, chapters } = data);
@@ -64,6 +66,7 @@
         scrollToPage(page);
       }
     } catch (e) {
+      site = siteOf(e);
       failed = errorText(e);
     }
   }
@@ -298,7 +301,9 @@
       magnifier.press(e);
     }}
   >
-    {#if failed}
+    {#if site}
+      <SiteCheck {site} onpassed={load} />
+    {:else if failed}
       <Empty title={t("cannotOpenChapter")} text={failed}>
         <button class="main" onclick={load}>{t("tryAgain")}</button>
         <button onclick={() => app.back()}>{t("back")}</button>

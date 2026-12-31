@@ -22,6 +22,8 @@ pub struct Source {
     pub name: String,
     pub lang: String,
     pub rating: Rating,
+    /// Going by its name too, because many extension repos only tell "none" from "some".
+    pub all_adult: bool,
     pub has_latest: bool,
     pub icon: String,
 }
@@ -38,6 +40,8 @@ pub enum BrowseKind {
 pub struct BrowsePage {
     pub items: Vec<BrowseItem>,
     pub has_next: bool,
+    /// The site has left out what it calls 18+ itself.
+    pub clean: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +50,8 @@ pub struct BrowseItem {
     pub title: String,
     /// Pass to [`Sources::image`].
     pub thumbnail: Option<String>,
+    /// The list already says that it's 18+. Lists rarely say anything, so `false` means nothing.
+    pub adult: bool,
 }
 
 /// Points at a manga by things that stay the same if the engine is wiped and reinstalled.
@@ -67,7 +73,10 @@ pub struct FetchedManga {
 #[async_trait]
 pub trait Sources: Send + Sync {
     async fn list(&self) -> Result<Vec<Source>>;
-    async fn browse(&self, source: &str, kind: BrowseKind, query: &str, page: u32) -> Result<BrowsePage>;
+    /// With `clean`, the site is asked to leave out 18+ titles, if it's one that can.
+    async fn browse(&self, source: &str, kind: BrowseKind, query: &str, page: u32, clean: bool) -> Result<BrowsePage>;
+    /// The genres and tags on a manga's own page.
+    async fn tags(&self, manga: &MangaRef) -> Result<Vec<String>>;
     async fn fetch(&self, manga: &MangaRef) -> Result<FetchedManga>;
     /// One reference per page, to pass to [`Sources::image`].
     async fn pages(&self, manga: &MangaRef, chapter_key: &str) -> Result<Vec<String>>;

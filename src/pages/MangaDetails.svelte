@@ -35,7 +35,7 @@
       await work();
       await load();
     } catch (e) {
-      app.fail(e);
+      if (await app.recover(e)) await run(work);
     }
   }
   async function refresh() {

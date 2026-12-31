@@ -142,6 +142,7 @@ pub struct Candidate {
     pub year: Option<i64>,
     pub format: String,
     pub cover: Option<String>,
+    pub adult: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -476,6 +477,7 @@ impl AniList {
                 year: m.start_date.year,
                 format: m.format.unwrap_or_default().to_lowercase(),
                 cover: m.cover_image.medium,
+                adult: m.is_adult == Some(true),
                 title,
             }
         };

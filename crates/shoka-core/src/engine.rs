@@ -1,8 +1,13 @@
 //! Downloads, runs and talks to the engine: Suwayomi-Server on a private copy of Java (see ADRs 0001 and 0004).
 
+mod own_filter;
+
+use self::own_filter::OwnFilter;
+use crate::adult::{is_adult_site, is_adult_tag, is_adult_title};
 use crate::download::download;
 use crate::error::{Error, Result};
 use crate::manga::{ChapterDetails, MangaDetails};
+use crate::site_check::{self, Desk, SiteChecks};
 use crate::sources::{BrowseItem, BrowseKind, BrowsePage, FetchedManga, MangaRef, Rating, Source, Sources};
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -10,6 +15,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::process::Child;
 use tokio::sync::Mutex;
@@ -54,6 +60,8 @@ pub struct Extension {
     pub installed: bool,
     pub has_update: bool,
     pub rating: Rating,
+    /// See [`Source::all_adult`].
+    pub all_adult: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,11 +76,13 @@ pub struct Engine {
     web: reqwest::Client,
     running: Mutex<Option<Running>>,
     installing: Mutex<()>,
+    pub checks: Arc<SiteChecks>,
 }
 
 struct Running {
     child: Child,
     client: Client,
+    _desk: Desk,
     #[cfg(windows)]
     _job: Option<win32job::Job>,
 }
@@ -88,7 +98,7 @@ impl Engine {
     /// `shoka` is this program, or another that calls [`crate::java::run_if_asked`].
     pub fn new(dir: PathBuf, shoka: PathBuf) -> Engine {
         let web = reqwest::Client::builder().user_agent("Shoka").connect_timeout(Duration::from_secs(20)).build().unwrap_or_default();
-        Engine { dir, shoka, web, running: Mutex::new(None), installing: Mutex::new(()) }
+        Engine { dir, shoka, web, running: Mutex::new(None), installing: Mutex::new(()), checks: Arc::default() }
     }
 
     pub fn is_installed(&self) -> bool {
@@ -160,9 +170,8 @@ impl Engine {
         let _ = tokio::fs::remove_dir_all(&temp).await;
         std::fs::create_dir_all(&temp)?;
         let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-        let mut secret = [0u8; 24];
-        getrandom::fill(&mut secret).map_err(|e| Error::Other(e.to_string()))?;
-        let password: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+        let password = secret()?;
+        let desk = Desk::open(self.checks.clone(), &secret()?).await?;
         let log = std::fs::File::create(self.dir.join("engine.log"))?;
 
         let mut command = crate::java::command(&self.dir.join("java"), &self.shoka);
@@ -183,6 +192,11 @@ impl Engine {
             ("backupInterval", "0"),
             // Would download a whole browser, which only a few extensions need.
             ("kcefEnabled", "false"),
+            // Sites that want to check for a person first. See site_check.rs.
+            ("flareSolverrEnabled", "true"),
+            ("flareSolverrUrl", &desk.address),
+            ("flareSolverrTimeout", "30"),
+            ("flareSolverrAsResponseFallback", "false"),
         ] {
             command.arg(format!("-Dsuwayomi.tachidesk.config.server.{key}={value}"));
         }
@@ -219,6 +233,7 @@ impl Engine {
         Ok(Running {
             child,
             client,
+            _desk: desk,
             #[cfg(windows)]
             _job: job,
         })
@@ -285,6 +300,7 @@ impl Engine {
                 installed: e["isInstalled"] == true,
                 has_update: e["hasUpdate"] == true,
                 rating: rating(e),
+                all_adult: rating(e) == Rating::Adult || is_adult_site(&text(&e["name"])),
             })
             .collect();
         out.sort_by_key(|e| (!e.has_update, !e.installed, e.name.to_lowercase()));
@@ -319,7 +335,7 @@ impl Engine {
 #[async_trait]
 impl Sources for Engine {
     async fn list(&self) -> Result<Vec<Source>> {
-        let query = "{ sources { nodes { id displayName lang contentWarning supportsLatest iconUrl } } }";
+        let query = "{ sources { nodes { id displayName lang contentWarning supportsLatest iconUrl homeUrl } } }";
         let data = self.client().await?.query(query, json!({})).await?;
         let mut out: Vec<Source> = list(&data["sources"]["nodes"])
             // Shoka reads local manga itself.
@@ -329,6 +345,7 @@ impl Sources for Engine {
                 name: text(&s["displayName"]),
                 lang: text(&s["lang"]),
                 rating: rating(s),
+                all_adult: rating(s) == Rating::Adult || is_adult_site(&text(&s["displayName"])) || is_adult_site(&host(&s["homeUrl"])),
                 has_latest: s["supportsLatest"] == true,
                 icon: text(&s["iconUrl"]),
             })
@@ -337,8 +354,16 @@ impl Sources for Engine {
         Ok(out)
     }
 
-    async fn browse(&self, source: &str, kind: BrowseKind, search: &str, page: u32) -> Result<BrowsePage> {
-        let query = "mutation ($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { hasNextPage mangas { url title thumbnailUrl } } }";
+    async fn browse(&self, source: &str, kind: BrowseKind, search: &str, page: u32, clean: bool) -> Result<BrowsePage> {
+        let client = self.client().await?;
+        let mut own = None;
+        if clean {
+            // Without an answer, each title is looked at instead.
+            let filters = client.query(own_filter::QUERY, json!({ "id": source })).await.unwrap_or_default();
+            own = OwnFilter::find(&filters["source"]["filters"]).and_then(|f| f.input(source, kind, search, page));
+        }
+        let clean = own.is_some();
+        let query = "mutation ($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { hasNextPage mangas { url title thumbnailUrl genre } } }";
         let kind = match kind {
             BrowseKind::Popular => "POPULAR",
             BrowseKind::Latest => "LATEST",
@@ -348,14 +373,27 @@ impl Sources for Engine {
         if kind == "SEARCH" {
             input["query"] = search.into();
         }
-        let data = self.client().await?.query(query, json!({ "input": input })).await?;
+        let data = client.query(query, json!({ "input": own.unwrap_or(input) })).await?;
         let result = &data["fetchSourceManga"];
         Ok(BrowsePage {
             items: list(&result["mangas"])
-                .map(|m| BrowseItem { key: text(&m["url"]), title: text(&m["title"]), thumbnail: m["thumbnailUrl"].as_str().map(str::to_string) })
+                .map(|m| BrowseItem {
+                    key: text(&m["url"]),
+                    title: text(&m["title"]),
+                    thumbnail: m["thumbnailUrl"].as_str().map(str::to_string),
+                    adult: is_adult_title(&text(&m["title"])) || list(&m["genre"]).any(|g| is_adult_tag(&text(g))),
+                })
                 .collect(),
             has_next: result["hasNextPage"] == true,
+            clean,
         })
+    }
+
+    async fn tags(&self, manga: &MangaRef) -> Result<Vec<String>> {
+        let client = self.client().await?;
+        let id = self.manga_id(&client, manga).await?;
+        let data = client.query("mutation ($id: Int!) { fetchManga(input: { id: $id }) { manga { genre } } }", json!({ "id": id })).await?;
+        Ok(list(&data["fetchManga"]["manga"]["genre"]).map(text).filter(|g| !g.is_empty()).collect())
     }
 
     async fn fetch(&self, manga: &MangaRef) -> Result<FetchedManga> {
@@ -427,6 +465,10 @@ impl Client {
         let request = self.http.post(format!("{}/api/graphql", self.base)).basic_auth("shoka", Some(&self.password));
         let mut body: Value = request.json(&json!({ "query": query, "variables": variables })).send().await?.error_for_status()?.json().await?;
         if let Some(message) = body["errors"][0]["message"].as_str() {
+            if let Some(e) = site_check::error_in(message) {
+                tracing::info!("{e}");
+                return Err(e);
+            }
             tracing::warn!("engine error: {message}");
             return Err(Error::Source(readable(message)));
         }
@@ -449,7 +491,16 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or("").trim().to_string()
 }
 
-/// "Mixed" sources carry some 18+ manga, so they count as 18+ too.
+fn host(address: &Value) -> String {
+    reqwest::Url::parse(&text(address)).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()
+}
+
+fn secret() -> Result<String> {
+    let mut secret = [0u8; 24];
+    getrandom::fill(&mut secret).map_err(|e| Error::Other(e.to_string()))?;
+    Ok(secret.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 fn rating(value: &Value) -> Rating {
     match value["contentWarning"].as_str() {
         Some("NSFW") => Rating::Adult,
@@ -591,6 +642,24 @@ mod tests {
         assert!(matches!(engine.image("/api/v1/../graphql").await, Err(Error::NotFound)));
     }
 
+    /// Refuses everyone until somebody comes with the pass and the browser it was given to.
+    async fn guarded_site(site: tokio::net::TcpListener) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        loop {
+            let mut stream = site.accept().await.unwrap().0;
+            let mut head = vec![0; 16 * 1024];
+            let n = stream.read(&mut head).await.unwrap();
+            let head = String::from_utf8_lossy(&head[..n]).into_owned();
+            let welcome = head.contains("cf_clearance=good") && head.contains("User-Agent: The reader's browser");
+            let answer = if welcome { "200 OK\r\nContent-Length: 2\r\n\r\n{}" } else { "403 Forbidden\r\nServer: cloudflare\r\nContent-Length: 0\r\n\r\n" };
+            stream.write_all(format!("HTTP/1.1 {}", answer.replacen("\r\n", "\r\nConnection: close\r\n", 1)).as_bytes()).await.unwrap();
+            let _ = stream.shutdown().await;
+            if welcome {
+                return;
+            }
+        }
+    }
+
     /// Runs the real engine. Point SHOKA_ENGINE_DIR at an installed copy, and SHOKA_EXE at a built Shoka if
     /// that copy is in a folder with letters other than a to z. Then: cargo test -p shoka-core -- --ignored
     #[tokio::test]
@@ -603,7 +672,7 @@ mod tests {
         std::fs::write(chapter.join("2.png"), crate::samples::page_png(2, [90, 90, 90])).unwrap();
 
         let engine = Engine::new(dir, std::env::var_os("SHOKA_EXE").unwrap_or_default().into());
-        let page = engine.browse("0", BrowseKind::Popular, "", 1).await.unwrap();
+        let page = engine.browse("0", BrowseKind::Popular, "", 1, false).await.unwrap();
         let item = page.items.iter().find(|i| i.title == "Test Manga").unwrap();
         let manga = MangaRef { source_id: "0".into(), key: item.key.clone(), title: item.title.clone() };
         let fetched = engine.fetch(&manga).await.unwrap();
@@ -615,6 +684,28 @@ mod tests {
         // Shoka looks at a page itself, while the engine fetches an index.
         assert_eq!(engine.add_repo("http://127.0.0.1:9/none").await.unwrap_err().code(), "network");
         assert_eq!(engine.add_repo("http://127.0.0.1:9/index.json").await.unwrap_err().code(), "source");
+        assert_eq!(engine.tags(&manga).await.unwrap(), Vec::<String>::new());
+
+        // A site that wants its check first, the way Cloudflare does it.
+        let site = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://127.0.0.1:{}/index.json", site.local_addr().unwrap().port());
+        let guard = tokio::spawn(guarded_site(site));
+        assert!(matches!(engine.add_repo(&address).await, Err(Error::SiteCheck(site)) if site == "127.0.0.1"));
+        assert_eq!(engine.checks.page("127.0.0.1").unwrap().as_str(), address);
+        let cookie = |value: &str| site_check::SiteCookie {
+            name: site_check::CLEARANCE.into(),
+            value: value.into(),
+            domain: "127.0.0.1".into(),
+            path: "/".into(),
+            http_only: true,
+            secure: false,
+        };
+        assert!(engine.checks.passed("The reader's browser", vec![cookie("good")]));
+        // It gets in, and only then finds out that this is no repo.
+        let error = engine.add_repo(&address).await.unwrap_err();
+        assert!(matches!(&error, Error::Source(e) if !e.contains("403")), "{error}");
+        assert!(guard.is_finished(), "the site has seen the pass");
+
         assert!(engine.status().await.running);
         engine.stop().await;
         assert!(!engine.status().await.running);

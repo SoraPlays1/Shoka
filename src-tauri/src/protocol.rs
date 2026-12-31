@@ -16,6 +16,10 @@ struct Reply {
 pub fn handle(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
     let app = ctx.app_handle().clone();
     let path = request.uri().path().trim_start_matches('/').to_string();
+    // A site open in a window of its own has no business with the reader's library.
+    if ctx.webview_label() != crate::MAIN_WINDOW {
+        return responder.respond(Response::builder().status(403).body(Vec::new()).expect("the response is valid"));
+    }
     tauri::async_runtime::spawn(async move {
         let response = match serve(app.state::<App>().inner(), &path).await {
             Ok(reply) => Response::builder()

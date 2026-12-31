@@ -8,7 +8,7 @@ use shoka_core::discord::Reading;
 use shoka_core::engine::{EngineStatus, Extension, Repo};
 use shoka_core::library::{Group, GroupKind, HistoryEntry};
 use shoka_core::manga::{Chapter, Download, Manga, Update};
-use shoka_core::online::BrowseResult;
+use shoka_core::online::{BrowseResult, Verdict};
 use shoka_core::release::NewRelease;
 use shoka_core::sources::{BrowseKind, Source, Sources};
 use shoka_core::{Error, Library, Result};
@@ -21,7 +21,8 @@ use tauri_plugin_opener::OpenerExt;
 type S<'a> = State<'a, App>;
 
 /// Settings the interface may write directly. The rest have commands of their own because changing them does work.
-const PLAIN_SETTINGS: &[&str] = &["theme", "language", "show_adult", "last_place", "book_view", "manga_view", "library_view", "auto_scroll", "discord"];
+const PLAIN_SETTINGS: &[&str] =
+    &["theme", "language", "show_adult", "hide_adult", "last_place", "book_view", "manga_view", "library_view", "auto_scroll", "discord"];
 
 /// Runs slow file work away from the threads that keep the app responsive.
 async fn file_work<T: Send + 'static>(app: &App, f: impl FnOnce(Arc<Library>) -> Result<T> + Send + 'static) -> Result<T> {
@@ -315,6 +316,16 @@ async fn sources(app: S<'_>) -> Result<Vec<Source>> {
 async fn browse(app: S<'_>, source: String, kind: BrowseKind, query: String, page: u32) -> Result<BrowseResult> {
     app.online.browse(&source, kind, &query, page).await
 }
+/// Whether a title from a source is 18+, for the ones `browse` couldn't tell.
+#[tauri::command]
+async fn look_at(app: S<'_>, source: String, key: String, title: String) -> Result<Verdict> {
+    app.online.look_at(&source, &key, &title).await
+}
+/// Shows the reader the check of a site that has refused the engine. Returns whether they passed it.
+#[tauri::command]
+async fn pass_site_check(handle: AppHandle, site: String, title: String, browser: String) -> Result<bool> {
+    crate::site_check::pass(&handle, &site, &title, &browser).await
+}
 #[tauri::command]
 async fn open_source_manga(app: S<'_>, source: String, source_name: String, key: String, title: String) -> Result<i64> {
     app.lib.remember_manga(&source, &source_name, &key, &title)
@@ -341,7 +352,7 @@ async fn anilist_link(app: S<'_>, handle: AppHandle, page: SignInPage) -> Result
         handle.opener().open_url(url, None::<&str>).map_err(|e| Error::Other(e.to_string()))
     };
     let linked = app.anilist.link(page, open).await?;
-    if let Some(window) = handle.get_webview_window("main").filter(|_| linked) {
+    if let Some(window) = handle.get_webview_window(crate::MAIN_WINDOW).filter(|_| linked) {
         let _ = window.set_focus();
     }
     Ok(linked)
@@ -406,7 +417,7 @@ async fn open_link(handle: AppHandle, url: String) -> Result<()> {
 }
 
 pub fn handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'static {
-    tauri::generate_handler![
+    let handler: fn(tauri::ipc::Invoke<Wry>) -> bool = tauri::generate_handler![
         settings,
         set_setting,
         move_files_dir,
@@ -455,6 +466,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'st
         change_extensions,
         sources,
         browse,
+        look_at,
+        pass_site_check,
         open_source_manga,
         show_reading,
         anilist_status,
@@ -471,5 +484,13 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'st
         download_update,
         install_update,
         open_link
-    ]
+    ];
+    move |invoke| {
+        // Tauri already refuses websites. This doesn't depend on that.
+        if invoke.message.webview_ref().label() != crate::MAIN_WINDOW {
+            invoke.resolver.reject("not from here");
+            return true;
+        }
+        handler(invoke)
+    }
 }

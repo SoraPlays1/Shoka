@@ -3,6 +3,7 @@
 //! Discord's own program listens on this computer, so nobody has to sign in. It only takes pictures from public addresses,
 //! which is why covers come from AniList and not from the library.
 
+use crate::adult::{is_adult_tag, is_adult_title};
 use crate::anilist::{AniList, Public, Work};
 use crate::error::{Error, Result};
 use crate::library::Library;
@@ -226,7 +227,7 @@ impl Discord {
 }
 
 impl Library {
-    /// What to look for on AniList, and whether the genres already say that it is 18+.
+    /// What to look for on AniList, and whether the title or genres already say that it is 18+.
     fn work(&self, manga: Option<i64>, book: Option<i64>) -> Result<(Work, bool)> {
         let db = self.db();
         let mut q = db.prepare_cached(
@@ -240,13 +241,9 @@ impl Library {
         });
         let (work, genres) = row.map_err(|e| if e == rusqlite::Error::QueryReturnedNoRows { Error::NotFound } else { e.into() })?;
         let genres: Vec<String> = serde_json::from_str(&genres).unwrap_or_default();
-        Ok((work, genres.iter().any(|g| is_adult(g))))
+        let adult = is_adult_title(&work.title) || genres.iter().any(|g| is_adult_tag(g));
+        Ok((work, adult))
     }
-}
-
-fn is_adult(genre: &str) -> bool {
-    let genre = genre.trim().to_lowercase();
-    genre == "adult" || ["hentai", "erotic", "pornograph", "18+", "r18", "r-18"].iter().any(|w| genre.contains(w))
 }
 
 /// Text as Discord takes it: not too long, counted the way JavaScript does, and at least two characters. The invisible marks that

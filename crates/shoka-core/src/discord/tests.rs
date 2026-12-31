@@ -183,9 +183,3 @@ fn lines_fit() {
     assert_eq!(line(&"a".repeat(128)), "a".repeat(128));
     assert_eq!(line(&"a".repeat(129)), format!("{}…", "a".repeat(127)));
 }
-
-#[test]
-fn adult_genres() {
-    assert!(["Hentai", "adult", "Content rating: Erotica", "R18"].iter().all(|g| is_adult(g)));
-    assert!(!["Romance", "Young Adult", "Seinen", "Mature"].iter().any(|g| is_adult(g)));
-}

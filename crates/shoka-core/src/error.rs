@@ -21,6 +21,10 @@ pub enum Error {
     Checksum,
     #[error("the source reported a problem: {0}")]
     Source(String),
+    #[error("{0} wants to check that a person is there")]
+    SiteCheck(String),
+    #[error("{0} refuses even after its check was passed")]
+    SiteRefuses(String),
     #[error("that folder already contains a Shoka library")]
     FolderInUse,
     #[error("no internet connection, or the site is not responding: {0}")]
@@ -54,6 +58,8 @@ impl Error {
             Error::EngineStart(_) => "engine_start",
             Error::Checksum => "checksum",
             Error::Source(_) => "source",
+            Error::SiteCheck(_) => "site_check",
+            Error::SiteRefuses(_) => "site_refuses",
             Error::FolderInUse => "folder_in_use",
             Error::Network(_) => "network",
             Error::AniListSignedOut => "anilist_signed_out",
@@ -70,9 +76,11 @@ impl Error {
 impl serde::Serialize for Error {
     fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut out = s.serialize_struct("Error", 2)?;
+        let mut out = s.serialize_struct("Error", 3)?;
         out.serialize_field("code", self.code())?;
         out.serialize_field("detail", &self.to_string())?;
+        let site = if let Error::SiteCheck(site) = self { Some(site) } else { None };
+        out.serialize_field("site", &site)?;
         out.end()
     }
 }

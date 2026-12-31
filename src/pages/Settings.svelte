@@ -115,8 +115,12 @@
 
     <h2>{t("sources")}</h2>
     <label class="row">
-      <span class="grow">{t("showAdult")}</span>
-      <input type="checkbox" checked={app.showAdult} onchange={(e) => set("show_adult", e.currentTarget.checked ? "yes" : null)} />
+      <span class="grow">{t("hideAdult")}<br /><span class="soft small">{t("hideAdultText")}</span></span>
+      <input type="checkbox" checked={app.hideAdult} onchange={(e) => set("hide_adult", e.currentTarget.checked ? "yes" : null)} />
+    </label>
+    <label class="row">
+      <span class={["grow", app.hideAdult && "soft"]}>{t("showAdult")}</span>
+      <input type="checkbox" disabled={app.hideAdult} checked={app.showAdult} onchange={(e) => set("show_adult", e.currentTarget.checked ? "yes" : null)} />
     </label>
 
     <h2>{t("about")}</h2>

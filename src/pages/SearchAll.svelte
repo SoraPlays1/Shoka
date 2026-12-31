@@ -17,7 +17,7 @@
   let library = $state(new Set<string>());
   let failed = $state(false);
 
-  const allowed = $derived(allowedSources(sources ?? [], app.showAdult));
+  const allowed = $derived(allowedSources(sources ?? [], app.showAdult, app.hideAdult));
   const languages = $derived([...new Set(allowed.map((s) => s.lang))].filter((l) => l !== "all").sort((a, b) => i18n.language(a).localeCompare(i18n.language(b), i18n.lang)));
   /** With many sources, start with the reader's own language, or most of what comes back is in ones they can't read. */
   const lang = $derived.by(() => {
@@ -40,7 +40,7 @@
       return app.fail(e);
     }
     const ids = (list: Source[]) => list.map((s) => s.id).join();
-    if (ids(shown) !== ids(everywhere.asked)) everywhere.search(everywhere.query, shown);
+    if (ids(shown) !== ids(everywhere.asked) || everywhere.clean !== app.hideAdult) everywhere.search(everywhere.query, shown);
   }
   load();
 
@@ -64,6 +64,14 @@
     } catch (e) {
       app.fail(e);
     }
+  }
+  // Those that only want their check passed have a button of their own.
+  const silent = $derived(everywhere.failed.filter((f) => !f.site));
+  let checking = $state(false);
+  async function pass(source: Source, site: string) {
+    checking = true;
+    if (await app.passCheck(site)) everywhere.retry(source);
+    checking = false;
   }
   const openSource = (s: Source) => app.go({ page: "source", id: s.id, name: s.name, hasLatest: s.has_latest, query: everywhere.query });
 </script>
@@ -97,11 +105,15 @@
         <div class="meter"><i style:width="{(everywhere.answered / everywhere.asked.length) * 100}%"></i></div>
       {:else}
         {#if nothing && everywhere.found.length}<span>{t("nothingIn", { n: nothing })}</span>{/if}
-        {#if everywhere.failed.length}
-          <span title={everywhere.failed.map((f) => `${f.source.name}: ${f.text}`).join("\n")}>{t("noAnswerFrom", { names: i18n.list(everywhere.failed.map((f) => f.source.name)) })}</span>
+        {#if silent.length}
+          <span title={silent.map((f) => `${f.source.name}: ${f.text}`).join("\n")}>{t("noAnswerFrom", { names: i18n.list(silent.map((f) => f.source.name)) })}</span>
           <button class="plain small" onclick={() => everywhere.retry()}>{t("tryAgain")}</button>
         {/if}
       {/if}
+      {#each everywhere.failed.filter((f) => f.site) as { source, site } (source.id)}
+        <span>{t("siteCheckNamed", { name: source.name })}</span>
+        <button class="plain small" onclick={() => pass(source, site)} disabled={checking}>{t("siteCheckOpen")}</button>
+      {/each}
     </div>
   {/if}
 

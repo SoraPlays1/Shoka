@@ -67,15 +67,17 @@
       if (!yes || !(await install())) return;
     }
     adding = true;
-    try {
-      await api.addRepo(answer.text);
-      app.replace({ page: "browse", tab: "extensions" });
-      await load("extensions");
-    } catch (e) {
-      app.fail(e);
-    } finally {
-      adding = false;
-    }
+    const add = async (): Promise<void> => {
+      try {
+        await api.addRepo(answer.text);
+        app.replace({ page: "browse", tab: "extensions" });
+        await load("extensions");
+      } catch (e) {
+        if (await app.recover(e)) await add();
+      }
+    };
+    await add();
+    adding = false;
   }
   async function removeRepo(url: string, name: string) {
     const answer = await ask({ title: t("removeNamed", { name }), text: t("removeRepoText"), yes: t("remove"), danger: true });
@@ -97,11 +99,11 @@
 
   const byName = (codes: string[]) => codes.sort((a, b) => i18n.language(a).localeCompare(i18n.language(b), i18n.lang));
   const languages = $derived(byName([...new Set((extensions ?? []).map((e) => e.lang))]));
-  const allowed = $derived((extensions ?? []).filter((e) => app.showAdult || e.rating !== "adult" || e.installed));
+  const allowed = $derived((extensions ?? []).filter((e) => (app.hideAdult ? !e.all_adult : app.showAdult || e.rating !== "adult" || e.installed)));
   const hidden = $derived((extensions?.length ?? 0) - allowed.length);
   const matching = $derived(allowed.filter((e) => (!lang || e.lang === lang || e.lang === "all") && e.name.toLowerCase().includes(query.trim().toLowerCase())));
   const updates = $derived(allowed.filter((e) => e.has_update).map((e) => e.id));
-  const visibleSources = $derived(allowedSources(sources ?? [], app.showAdult));
+  const visibleSources = $derived(allowedSources(sources ?? [], app.showAdult, app.hideAdult));
   const hiddenSources = $derived((sources?.length ?? 0) - visibleSources.length);
   const sourceLanguages = $derived(byName([...new Set(visibleSources.map((s) => s.lang))]));
   // A remembered language may have left with its extension.

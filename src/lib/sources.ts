@@ -1,6 +1,7 @@
 import type { Source } from "./api";
 
-export const allowedSources = (sources: Source[], adult: boolean) => sources.filter((s) => adult || s.rating !== "adult");
+/** `show` and `hide` are the reader's two settings about 18+. */
+export const allowedSources = (sources: Source[], show: boolean, hide: boolean) => sources.filter((s) => (hide ? !s.all_adult : show || s.rating !== "adult"));
 
 /** Sources in a language, or in every language if it's empty. The likely ones come first, because one extension can bring a source for every language it covers. */
 export function sourcesIn(sources: Source[], lang: string, mine: string) {

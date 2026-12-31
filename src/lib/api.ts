@@ -6,6 +6,8 @@ export type GroupKind = "shelf" | "category";
 export interface AppError {
   code: string;
   detail: string;
+  /** Set if all that is needed is passing this site's check. */
+  site?: string | null;
 }
 
 export interface Group {
@@ -151,6 +153,7 @@ export interface Extension {
   installed: boolean;
   has_update: boolean;
   rating: Rating;
+  all_adult: boolean;
 }
 
 export interface Source {
@@ -158,6 +161,8 @@ export interface Source {
   name: string;
   lang: string;
   rating: Rating;
+  /** Goes by its name too, because many extension repos call such a source `mixed`. */
+  all_adult: boolean;
   has_latest: boolean;
   icon: string;
 }
@@ -167,7 +172,12 @@ export interface BrowseEntry {
   title: string;
   thumbnail: string | null;
   in_library: boolean;
+  /** It may be 18+ although the reader wants none of that, so `lookAt` has to clear it before it is shown. */
+  unknown: boolean;
 }
+
+/** `unsaid` is when its source doesn't say. */
+export type Verdict = "fine" | "adult" | "unsaid";
 
 /** What Discord may show. `line` says how far the reader is. */
 export interface Reading {
@@ -201,6 +211,7 @@ export interface AniListCandidate {
   year: number | null;
   format: string;
   cover: string | null;
+  adult: boolean;
 }
 
 export interface NewRelease {
@@ -272,7 +283,9 @@ export const api = {
   changeExtensions: (ids: string[], action: "install" | "update" | "uninstall") => invoke<void>("change_extensions", { ids, action }),
   sources: () => invoke<Source[]>("sources"),
   browse: (source: string, kind: "popular" | "latest" | "search", query: string, page: number) =>
-    invoke<{ items: BrowseEntry[]; has_next: boolean }>("browse", { source, kind, query, page }),
+    invoke<{ items: BrowseEntry[]; has_next: boolean; unsaid: number }>("browse", { source, kind, query, page }),
+  lookAt: (source: string, item: BrowseEntry) => invoke<Verdict>("look_at", { source, key: item.key, title: item.title }),
+  passSiteCheck: (site: string, title: string, browser: string) => invoke<boolean>("pass_site_check", { site, title, browser }),
   openSourceManga: (source: string, sourceName: string, key: string, title: string) =>
     invoke<number>("open_source_manga", { source, sourceName, key, title }),
 

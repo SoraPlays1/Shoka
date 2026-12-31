@@ -16,7 +16,7 @@
     if (!text.trim() || busy) return;
     busy = true;
     try {
-      found = await api.anilistSearch(text);
+      found = (await api.anilistSearch(text)).filter((c) => !(app.hideAdult && c.adult));
     } catch (e) {
       app.fail(e);
     } finally {

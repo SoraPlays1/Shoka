@@ -1,5 +1,6 @@
 //! Everything Shoka does that isn't drawing the interface.
 
+pub mod adult;
 pub mod anilist;
 pub mod books;
 pub mod comics;
@@ -15,6 +16,7 @@ pub mod online;
 pub mod release;
 #[cfg(any(test, feature = "samples"))]
 pub mod samples;
+pub mod site_check;
 pub mod sources;
 pub mod util;
 

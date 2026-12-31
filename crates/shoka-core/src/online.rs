@@ -1,12 +1,14 @@
 //! Joins the library to sources: opening manga, reading pages, downloading and checking for new chapters.
 
+use crate::adult::{is_adult_tag, is_adult_title};
 use crate::comics;
 use crate::error::{Error, Result};
 use crate::library::Library;
 use crate::manga::LOCAL;
-use crate::sources::{BrowseKind, MangaRef, Sources};
+use crate::sources::{BrowseKind, MangaRef, Rating, Sources};
 use crate::util::{free_path, now, safe_name, sniff_image};
 use futures_util::StreamExt;
+use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -36,6 +38,8 @@ pub enum Event {
 pub struct BrowseResult {
     pub items: Vec<BrowseEntry>,
     pub has_next: bool,
+    /// How many are missing because their source doesn't say whether they are 18+.
+    pub unsaid: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,7 +48,43 @@ pub struct BrowseEntry {
     pub title: String,
     pub thumbnail: Option<String>,
     pub in_library: bool,
+    /// It may be 18+, so it has to go through [`Online::look_at`] before it is shown.
+    pub unknown: bool,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+    Fine,
+    Adult,
+    /// Its source doesn't say.
+    Unsaid,
+}
+
+impl Verdict {
+    fn of(title: &str, tags: &[String]) -> Verdict {
+        if is_adult_title(title) || tags.iter().any(|t| is_adult_tag(t)) {
+            Verdict::Adult
+        } else if tags.iter().all(|t| t.trim().is_empty()) {
+            Verdict::Unsaid
+        } else {
+            Verdict::Fine
+        }
+    }
+
+    /// A source that says it has no 18+ manga is believed when nothing speaks against it.
+    fn from(self, source: Rating) -> Verdict {
+        if self == Verdict::Unsaid && source == Rating::Everyone {
+            Verdict::Fine
+        } else {
+            self
+        }
+    }
+}
+
+/// Titles do get new tags, just not often.
+const LOOK_AGAIN: i64 = 30 * 24 * 3600;
+const LONGEST_LOOK: Duration = Duration::from_secs(60);
 
 pub struct Online {
     lib: Arc<Library>,
@@ -61,18 +101,58 @@ impl Online {
     }
 
     pub async fn browse(&self, source: &str, kind: BrowseKind, query: &str, page: u32) -> Result<BrowseResult> {
-        let result = self.sources.browse(source, kind, query, page).await?;
+        let clean = self.lib.hides_adult()?;
+        let mut rating = Rating::Mixed;
+        if clean {
+            let from = self.sources.list().await?.into_iter().find(|s| s.id == source);
+            if from.as_ref().is_some_and(|s| s.all_adult) {
+                return Ok(BrowseResult { items: vec![], has_next: false, unsaid: 0 });
+            }
+            rating = from.map_or(rating, |s| s.rating);
+        }
+        let result = self.sources.browse(source, kind, query, page, clean).await?;
+        // Sites without an end give empty pages forever.
+        let mut out = BrowseResult { has_next: result.has_next && !result.items.is_empty(), items: vec![], unsaid: 0 };
         let db = self.lib.db();
         let mut known = db.prepare("SELECT EXISTS (SELECT 1 FROM manga WHERE source_id = ? AND key = ? AND in_library)")?;
-        let items = result
-            .items
-            .into_iter()
-            .map(|i| {
-                let in_library = known.query_row([source, &i.key], |r| r.get(0))?;
-                Ok(BrowseEntry { key: i.key, title: i.title, thumbnail: i.thumbnail, in_library })
-            })
-            .collect::<Result<_>>()?;
-        Ok(BrowseResult { items, has_next: result.has_next })
+        let mut looked_at = db.prepare("SELECT adult FROM looked_at WHERE source_id = ? AND key = ? AND at > ?")?;
+        for i in result.items {
+            let mut unknown = false;
+            if clean {
+                let tags: Option<Option<bool>> = looked_at.query_row(params![source, i.key, now() - LOOK_AGAIN], |r| r.get(0)).optional()?;
+                let verdict = match tags {
+                    _ if i.adult => Some(Verdict::Adult),
+                    Some(Some(true)) => Some(Verdict::Adult),
+                    // The site has vouched for these. Its word and the tags both have to be good.
+                    _ if result.clean => Some(Verdict::Fine),
+                    Some(Some(false)) => Some(Verdict::Fine),
+                    Some(None) => Some(Verdict::Unsaid.from(rating)),
+                    None => None,
+                };
+                match verdict {
+                    Some(Verdict::Adult) => continue,
+                    Some(Verdict::Unsaid) => {
+                        out.unsaid += 1;
+                        continue;
+                    }
+                    Some(Verdict::Fine) => {}
+                    None => unknown = true,
+                }
+            }
+            let in_library = known.query_row([source, &i.key], |r| r.get(0))?;
+            out.items.push(BrowseEntry { key: i.key, title: i.title, thumbnail: i.thumbnail, in_library, unknown });
+        }
+        Ok(out)
+    }
+
+    /// Finds out from a manga's own page whether it is 18+, and remembers the answer.
+    pub async fn look_at(&self, source: &str, key: &str, title: &str) -> Result<Verdict> {
+        let manga = MangaRef { source_id: source.into(), key: key.into(), title: title.into() };
+        let rating = self.sources.list().await?.into_iter().find(|s| s.id == source).map_or(Rating::Mixed, |s| s.rating);
+        let tags = tokio::time::timeout(LONGEST_LOOK, self.sources.tags(&manga)).await;
+        let tags = tags.map_err(|_| Error::Network("it took too long".into()))??;
+        self.lib.remember_tags(source, key, title, &tags)?;
+        Ok(Verdict::of(title, &tags).from(rating))
     }
 
     fn manga_ref(&self, id: i64) -> Result<MangaRef> {
@@ -92,6 +172,7 @@ impl Online {
         }
         let fetched = self.sources.fetch(&manga).await?;
         self.lib.save_details(id, &fetched.details)?;
+        self.lib.remember_tags(&manga.source_id, &manga.key, &manga.title, &fetched.details.genres)?;
         let new = self.lib.save_chapters(id, &fetched.chapters)?;
         let wanted = renew_cover || self.lib.manga(id)?.cover.is_none();
         if let Some(reference) = fetched.thumbnail.filter(|_| wanted) {
@@ -287,6 +368,26 @@ impl Online {
     }
 }
 
+impl Library {
+    /// Whether the reader wants to see nothing 18+ in sources.
+    pub fn hides_adult(&self) -> Result<bool> {
+        Ok(self.setting("hide_adult")?.as_deref() == Some("yes"))
+    }
+
+    fn remember_tags(&self, source: &str, key: &str, title: &str, tags: &[String]) -> Result<()> {
+        let adult = match Verdict::of(title, tags) {
+            Verdict::Fine => Some(false),
+            Verdict::Adult => Some(true),
+            Verdict::Unsaid => None,
+        };
+        self.db().execute(
+            "INSERT INTO looked_at VALUES (?1, ?2, ?3, ?4) ON CONFLICT (source_id, key) DO UPDATE SET adult = ?3, at = ?4",
+            params![source, key, adult, now()],
+        )?;
+        Ok(())
+    }
+}
+
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| Error::Other(e.to_string()))?
 }
@@ -305,16 +406,44 @@ mod tests {
         chapters: AtomicUsize,
         page_lists: AtomicUsize,
         broken: AtomicBool,
+        /// What the site has, with the tags on each page. Two plain ones if it's empty.
+        shelf: Mutex<Vec<(&'static str, &'static [&'static str])>>,
+        /// The site can leave out 18+ titles itself, but only knows about these.
+        own_filter: Mutex<Option<&'static [&'static str]>>,
+        looks: AtomicUsize,
     }
 
     #[async_trait]
     impl Sources for FakeSite {
         async fn list(&self) -> Result<Vec<Source>> {
-            Ok(vec![])
+            let source = |id: &str, rating| Source {
+                id: id.into(),
+                name: id.into(),
+                lang: "en".into(),
+                rating,
+                all_adult: id == "18",
+                has_latest: true,
+                icon: "".into(),
+            };
+            Ok(vec![source("7", Rating::Mixed), source("1", Rating::Everyone), source("18", Rating::Mixed)])
         }
-        async fn browse(&self, _: &str, _: BrowseKind, _: &str, _: u32) -> Result<BrowsePage> {
-            let item = |key: &str| BrowseItem { key: key.into(), title: key.into(), thumbnail: None };
-            Ok(BrowsePage { items: vec![item("/a"), item("/b")], has_next: true })
+        async fn browse(&self, _: &str, _: BrowseKind, _: &str, _: u32, clean: bool) -> Result<BrowsePage> {
+            let item = |key: &str| BrowseItem { key: key.into(), title: key.into(), thumbnail: None, adult: key.contains("marked") };
+            let shelf = self.shelf.lock().unwrap();
+            if shelf.is_empty() {
+                return Ok(BrowsePage { items: vec![item("/a"), item("/b")], has_next: true, clean: false });
+            }
+            let own = self.own_filter.lock().unwrap().filter(|_| clean);
+            let items = shelf.iter().filter(|(key, _)| !own.is_some_and(|o| o.contains(key))).map(|(key, _)| item(key)).collect();
+            Ok(BrowsePage { items, has_next: true, clean: own.is_some() })
+        }
+        async fn tags(&self, manga: &MangaRef) -> Result<Vec<String>> {
+            self.looks.fetch_add(1, Ordering::SeqCst);
+            if self.broken.load(Ordering::SeqCst) {
+                return Err(Error::SiteCheck("site.example".into()));
+            }
+            let shelf = self.shelf.lock().unwrap();
+            Ok(shelf.iter().find(|(key, _)| *key == manga.key).unwrap().1.iter().map(|t| t.to_string()).collect())
         }
         async fn fetch(&self, _: &MangaRef) -> Result<FetchedManga> {
             if self.broken.load(Ordering::SeqCst) {
@@ -353,6 +482,89 @@ mod tests {
         let (_t, _, online, _) = setup(1);
         let page = online.browse("7", BrowseKind::Popular, "", 1).await.unwrap();
         assert_eq!(page.items.iter().map(|i| i.in_library).collect::<Vec<_>>(), [true, false]);
+    }
+
+    const SHELF: &[(&str, &[&str])] =
+        &[("/fine", &["Action", "Mature"]), ("/adult", &["Romance", "Smut"]), ("/marked", &["Action"]), ("/untagged", &[]), ("/drama", &["Drama"])];
+
+    async fn seen(online: &Online, source: &str) -> (Vec<(String, bool)>, usize) {
+        let page = online.browse(source, BrowseKind::Popular, "", 1).await.unwrap();
+        (page.items.into_iter().map(|i| (i.key, i.unknown)).collect(), page.unsaid)
+    }
+    fn keys(of: &[(&str, bool)]) -> Vec<(String, bool)> {
+        of.iter().map(|(key, unknown)| (key.to_string(), *unknown)).collect()
+    }
+
+    #[tokio::test]
+    async fn nothing_is_hidden_or_looked_at_unless_asked_for() {
+        let (_t, site, online, _) = setup(1);
+        *site.shelf.lock().unwrap() = SHELF.to_vec();
+        *site.own_filter.lock().unwrap() = Some(&["/adult"]);
+        assert_eq!(seen(&online, "7").await, (keys(&SHELF.iter().map(|s| (s.0, false)).collect::<Vec<_>>()), 0));
+        assert_eq!(seen(&online, "18").await.0.len(), 5);
+        assert_eq!(site.looks.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn titles_are_looked_at_once_before_they_are_shown() {
+        let (t, site, online, _) = setup(1);
+        t.lib.set_setting("hide_adult", Some("yes")).unwrap();
+        *site.shelf.lock().unwrap() = SHELF.to_vec();
+        // Already marked in the list itself, so there's no need to look.
+        assert_eq!(seen(&online, "7").await, (keys(&[("/fine", true), ("/adult", true), ("/untagged", true), ("/drama", true)]), 0));
+
+        assert_eq!(online.look_at("7", "/fine", "Fine").await.unwrap(), Verdict::Fine);
+        assert_eq!(online.look_at("7", "/adult", "Adult").await.unwrap(), Verdict::Adult);
+        assert_eq!(online.look_at("7", "/untagged", "Untagged").await.unwrap(), Verdict::Unsaid);
+        assert_eq!(online.look_at("7", "/drama", "Drama [R-18]").await.unwrap(), Verdict::Adult, "its title says so");
+        assert_eq!(seen(&online, "7").await, (keys(&[("/fine", false)]), 1));
+
+        // The answers belong to this source, and don't last forever.
+        assert_eq!(seen(&online, "1").await.0.len(), 4);
+        t.lib.db().execute("UPDATE looked_at SET at = at - ?", [LOOK_AGAIN + 1]).unwrap();
+        assert_eq!(seen(&online, "7").await.0, keys(&[("/fine", true), ("/adult", true), ("/untagged", true), ("/drama", true)]));
+    }
+
+    #[tokio::test]
+    async fn a_title_that_cannot_be_looked_at_stays_unknown() {
+        let (t, site, online, _) = setup(1);
+        t.lib.set_setting("hide_adult", Some("yes")).unwrap();
+        *site.shelf.lock().unwrap() = SHELF.to_vec();
+        site.broken.store(true, Ordering::SeqCst);
+        assert_eq!(online.look_at("7", "/adult", "Adult").await.unwrap_err().code(), "site_check");
+        assert!(seen(&online, "7").await.0.contains(&("/adult".into(), true)));
+    }
+
+    #[tokio::test]
+    async fn a_site_and_its_tags_both_have_a_say() {
+        let (t, site, online, _) = setup(1);
+        t.lib.set_setting("hide_adult", Some("yes")).unwrap();
+        *site.shelf.lock().unwrap() = SHELF.to_vec();
+        *site.own_filter.lock().unwrap() = Some(&["/fine"]);
+        // Not marked by the site, but known from its page.
+        online.look_at("7", "/adult", "Adult").await.unwrap();
+        assert_eq!(seen(&online, "7").await, (keys(&[("/untagged", false), ("/drama", false)]), 0));
+    }
+
+    #[tokio::test]
+    async fn sources_for_everyone_are_believed_and_adult_ones_stay_empty() {
+        let (t, site, online, _) = setup(1);
+        t.lib.set_setting("hide_adult", Some("yes")).unwrap();
+        *site.shelf.lock().unwrap() = SHELF.to_vec();
+        assert_eq!(online.look_at("1", "/untagged", "Untagged").await.unwrap(), Verdict::Fine);
+        assert_eq!(online.look_at("1", "/adult", "Adult").await.unwrap(), Verdict::Adult, "but not blindly");
+        assert_eq!(seen(&online, "1").await, (keys(&[("/fine", true), ("/untagged", false), ("/drama", true)]), 0));
+        let page = online.browse("18", BrowseKind::Popular, "", 1).await.unwrap();
+        assert!(page.items.is_empty() && !page.has_next);
+    }
+
+    #[tokio::test]
+    async fn opening_a_manga_counts_as_looking_at_it() {
+        let (t, site, online, id) = setup(1);
+        t.lib.set_setting("hide_adult", Some("yes")).unwrap();
+        online.refresh(id).await.unwrap();
+        assert_eq!(seen(&online, "7").await.0, keys(&[("/a", false), ("/b", true)]));
+        assert_eq!(site.looks.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

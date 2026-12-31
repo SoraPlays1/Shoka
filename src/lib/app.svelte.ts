@@ -85,7 +85,8 @@ class AppState {
   reading = $state.raw<Reading | null>(null);
 
   route = $derived(this.trail[this.trail.length - 1]);
-  showAdult = $derived(this.settings.show_adult === "yes");
+  hideAdult = $derived(this.settings.hide_adult === "yes");
+  showAdult = $derived(this.settings.show_adult === "yes" && !this.hideAdult);
 
   async start() {
     this.settings = await api.settings();
@@ -240,7 +241,31 @@ class AppState {
   fail(error: unknown) {
     this.say(errorText(error), true);
   }
+
+  /** Opens a site so the reader can pass its check. Returns whether they did. */
+  async passCheck(site: string) {
+    try {
+      return await api.passSiteCheck(site, t("siteCheckWindow"), navigator.userAgent);
+    } catch (e) {
+      this.fail(e);
+      return false;
+    }
+  }
+
+  /** Says what went wrong. If a site only wants its check passed, offers that instead, and returns whether to try again. */
+  async recover(error: unknown) {
+    const site = siteOf(error);
+    if (!site) {
+      this.fail(error);
+      return false;
+    }
+    const answer = await ask({ title: t("siteCheck"), text: t("siteCheckText", { site }), yes: t("siteCheckOpen"), no: t("notNow") });
+    return !!answer && this.passCheck(site);
+  }
 }
+
+/** The site whose check has to be passed, if that is what the error is about. */
+export const siteOf = (error: unknown): string => (error as AppError)?.site ?? "";
 
 export function errorCode(error: unknown): string {
   return (error as AppError)?.code ?? "other";
