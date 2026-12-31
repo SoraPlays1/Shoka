@@ -3,6 +3,7 @@
   import { app } from "../lib/app.svelte";
   import { ask } from "../lib/ask.svelte";
   import { i18n, t, type Key } from "../lib/i18n.svelte";
+  import AniListRow from "../parts/AniListRow.svelte";
   import Cover from "../parts/Cover.svelte";
   import Empty from "../parts/Empty.svelte";
   import GroupPicker from "../parts/GroupPicker.svelte";
@@ -97,6 +98,7 @@
         {#if manga.genres.length}<p class="soft small" dir="auto">{manga.genres.join(", ")}</p>{/if}
         {#if manga.in_library}
           <div class="categories"><span class="soft">{t("categories")}</span><GroupPicker of="category" item={id} chosen={manga.categories} onchange={load} /></div>
+          <AniListRow manga={id} title={manga.title} />
         {/if}
       </div>
     </section>

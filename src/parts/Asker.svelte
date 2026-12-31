@@ -28,7 +28,7 @@
       {#if q.option}<label><input type="checkbox" bind:checked /> {q.option}</label>{/if}
     </form>
     {#snippet footer()}
-      <button onclick={() => asking.answer(null)}>{t("cancel")}</button>
+      <button onclick={() => asking.answer(null)}>{q.no ?? t("cancel")}</button>
       <button class={q.danger ? "bad" : "main"} type="submit" form="asker" disabled={wantsText && !text.trim()}>{q.yes}</button>
     {/snippet}
   </Modal>

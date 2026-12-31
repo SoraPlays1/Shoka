@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
-import { api, type AppError, type OnlineEvent } from "./api";
+import { api, type AniListStatus, type AppError, type OnlineEvent } from "./api";
+import { ask } from "./ask.svelte";
 import { i18n, t, type Key } from "./i18n.svelte";
 
 export type Route =
@@ -9,6 +10,7 @@ export type Route =
   | { page: "updates" }
   | { page: "history" }
   | { page: "downloads" }
+  | { page: "anilist" }
   | { page: "settings" }
   | { page: "manga-details"; id: number }
   | { page: "source"; id: string; name: string; hasLatest: boolean }
@@ -16,7 +18,7 @@ export type Route =
   | { page: "read-book"; id: number };
 
 /** Sidebar sections. Going to one starts a new trail for the back button. */
-const TOP = ["manga", "books", "browse", "updates", "history", "downloads", "settings"];
+const TOP = ["manga", "books", "browse", "updates", "history", "downloads", "anilist", "settings"];
 
 export interface BookView {
   layout: "pages" | "scroll";
@@ -54,6 +56,9 @@ class AppState {
   downloadsTick = $state(0);
   /** Goes up whenever the library changes in the background. */
   libraryTick = $state(0);
+  anilist = $state<AniListStatus | null>(null);
+  /** Waiting for the reader to come back from their browser. */
+  linking = $state(false);
   release = $state<{ version: string; url: string } | null>(null);
   ready = $state(false);
 
@@ -74,8 +79,11 @@ class AppState {
     const trail = parse(this.settings.last_place);
     if (Array.isArray(trail) && trail.length && trail.every((r) => r && typeof r.page === "string")) this.trail = trail;
     await listen<OnlineEvent>("online", ({ payload }) => this.onOnline(payload));
+    await listen("anilist", () => this.loadAniList());
+    await this.loadAniList();
     this.ready = true;
 
+    api.anilistRefresh().catch(() => {});
     if (this.settings.local_manga_dir) {
       api
         .scanLocalManga()
@@ -97,6 +105,37 @@ class AppState {
       if (e.new_chapters) this.say(t("foundChapters", { n: e.new_chapters }));
       if (e.failed) this.say(t("checkFailed", { n: e.failed }), true);
     }
+  }
+
+  private async loadAniList() {
+    try {
+      this.anilist = await api.anilistStatus();
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async linkAniList() {
+    this.linking = true;
+    try {
+      const page = { lang: i18n.lang, rtl: i18n.rtl, done: t("anilistPageDone"), failed: t("anilistPageFailed") };
+      if (!(await api.anilistLink(page))) return;
+      await this.loadAniList();
+    } catch (e) {
+      return this.fail(e);
+    } finally {
+      this.linking = false;
+    }
+    const { account, off_manga, off_books } = this.anilist!;
+    this.say(t("anilistLinked", { name: account?.name ?? "" }));
+    if (!off_manga && !off_books) return;
+    const answer = await ask({
+      title: off_manga ? t("anilistAddOld", { n: off_manga }) : t("anilistAddOldBooks"),
+      text: t(off_manga ? "anilistAddOldText" : "anilistAddOldBooksText"),
+      yes: t("anilistAddThem"),
+      no: t("notNow"),
+    });
+    if (answer) await api.anilistAddAll().catch((e) => this.fail(e));
   }
 
   go(route: Route) {

@@ -8,7 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 CREATE TABLE manga (
@@ -107,7 +108,30 @@ CREATE TABLE history (
 );
 CREATE INDEX history_read_at ON history(read_at);
 CREATE INDEX chapter_found_at ON chapter(found_at) WHERE found_at IS NOT NULL;
-"];
+",
+    "
+-- What Shoka has put on the reader's AniList list. Empty while no account is linked.
+CREATE TABLE anilist (
+    id INTEGER PRIMARY KEY,
+    manga_id INTEGER UNIQUE REFERENCES manga(id) ON DELETE CASCADE,
+    book_id INTEGER UNIQUE REFERENCES book(id) ON DELETE CASCADE,
+    -- new: waiting to be sent. on: on the list. unmatched: AniList has no sure match. off: here before linking, and not asked for.
+    state TEXT NOT NULL,
+    media_id INTEGER,
+    title TEXT NOT NULL DEFAULT '',
+    -- The reading that was last sent.
+    started INTEGER NOT NULL DEFAULT 0,
+    chapters INTEGER NOT NULL DEFAULT 0,
+    volumes INTEGER NOT NULL DEFAULT 0,
+    CHECK ((manga_id IS NULL) <> (book_id IS NULL))
+);
+-- Adding a manga again sends it again, to the same AniList title as before.
+CREATE TRIGGER anilist_added_again AFTER UPDATE OF in_library ON manga WHEN NEW.in_library AND NOT OLD.in_library
+BEGIN
+    UPDATE anilist SET state = 'new' WHERE manga_id = NEW.id;
+END;
+",
+];
 
 pub struct Library {
     db: Mutex<Connection>,

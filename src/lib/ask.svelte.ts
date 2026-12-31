@@ -3,6 +3,8 @@ export interface Question {
   title: string;
   text?: string;
   yes: string;
+  /** What backing out is called, if not "Cancel". */
+  no?: string;
   danger?: boolean;
   /** Shows a text box starting with this. */
   input?: string;

@@ -25,6 +25,14 @@ pub enum Error {
     FolderInUse,
     #[error("no internet connection, or the site is not responding: {0}")]
     Network(String),
+    #[error("AniList no longer accepts this sign-in")]
+    AniListSignedOut,
+    #[error("AniList asked for a pause of {0} seconds")]
+    AniListBusy(u64),
+    #[error("AniList could not do that: {0}")]
+    AniList(String),
+    #[error("another program is using the address Shoka needs for signing in: {0}")]
+    AniListPort(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]
@@ -48,6 +56,10 @@ impl Error {
             Error::Source(_) => "source",
             Error::FolderInUse => "folder_in_use",
             Error::Network(_) => "network",
+            Error::AniListSignedOut => "anilist_signed_out",
+            Error::AniListBusy(_) => "anilist_busy",
+            Error::AniList(_) => "anilist",
+            Error::AniListPort(_) => "anilist_port",
             Error::Io(_) => "io",
             Error::Db(_) => "db",
             Error::Other(_) => "other",

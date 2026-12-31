@@ -169,6 +169,33 @@ export interface BrowseEntry {
   in_library: boolean;
 }
 
+export interface AniListStatus {
+  available: boolean;
+  account: { id: number; name: string; url: string; picture: string | null; manga: number; chapters: number; volumes: number } | null;
+  signed_out: boolean;
+  waiting: number;
+  off_manga: number;
+  off_books: number;
+  unmatched: { manga_id: number; title: string; cover: string | null }[];
+}
+
+/** `new` is waiting to be sent, `off` is being kept out. */
+export interface AniListListing {
+  state: "new" | "on" | "unmatched" | "off";
+  title: string;
+  url: string | null;
+}
+
+export interface AniListCandidate {
+  id: number;
+  title: string;
+  other_title: string;
+  author: string;
+  year: number | null;
+  format: string;
+  cover: string | null;
+}
+
 export type OnlineEvent =
   | { type: "downloads"; chapter_id: number | null }
   | { type: "checking"; done: number; total: number }
@@ -234,6 +261,17 @@ export const api = {
     invoke<{ items: BrowseEntry[]; has_next: boolean }>("browse", { source, kind, query, page }),
   openSourceManga: (source: string, sourceName: string, key: string, title: string) =>
     invoke<number>("open_source_manga", { source, sourceName, key, title }),
+
+  anilistStatus: () => invoke<AniListStatus>("anilist_status"),
+  anilistLink: (page: { lang: string; rtl: boolean; done: string; failed: string }) => invoke<boolean>("anilist_link", { page }),
+  anilistCancelLink: () => invoke<void>("anilist_cancel_link"),
+  anilistUnlink: () => invoke<void>("anilist_unlink"),
+  anilistRefresh: () => invoke<void>("anilist_refresh"),
+  anilistAddAll: () => invoke<void>("anilist_add_all"),
+  anilistListing: (of: { manga: number } | { book: number }) => invoke<AniListListing | null>("anilist_listing", of),
+  anilistSearch: (text: string) => invoke<AniListCandidate[]>("anilist_search", { text }),
+  anilistChoose: (manga: number, media: number, title: string) => invoke<void>("anilist_choose", { manga, media, title }),
+  anilistSetSending: (manga: number, on: boolean) => invoke<void>("anilist_set_sending", { manga, on }),
 
   newRelease: () => invoke<{ version: string; url: string } | null>("new_release"),
   openLink: (url: string) => invoke<void>("open_link", { url }),

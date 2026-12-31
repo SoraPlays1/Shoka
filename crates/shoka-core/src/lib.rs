@@ -1,5 +1,6 @@
 //! Everything Shoka does that isn't drawing the interface.
 
+pub mod anilist;
 pub mod books;
 pub mod comics;
 pub mod engine;

@@ -3,6 +3,7 @@
   import Asker from "./parts/Asker.svelte";
   import Sidebar from "./parts/Sidebar.svelte";
   import Toasts from "./parts/Toasts.svelte";
+  import AniList from "./pages/AniList.svelte";
   import Books from "./pages/Books.svelte";
   import Browse from "./pages/Browse.svelte";
   import Downloads from "./pages/Downloads.svelte";
@@ -38,6 +39,7 @@
       {:else if route.page === "updates"}<Updates />
       {:else if route.page === "history"}<History />
       {:else if route.page === "downloads"}<Downloads />
+      {:else if route.page === "anilist"}<AniList />
       {:else if route.page === "settings"}<Settings />
       {:else if route.page === "manga-details"}{#key route.id}<MangaDetails id={route.id} />{/key}
       {:else if route.page === "source"}{#key route.id}<SourcePage id={route.id} name={route.name} hasLatest={route.hasLatest} />{/key}

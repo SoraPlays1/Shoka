@@ -13,7 +13,7 @@
       { "label": "main", "title": "Shoka", "width": 1240, "height": 820, "minWidth": 760, "minHeight": 520 }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' http://shoka.localhost shoka:; img-src 'self' http://shoka.localhost shoka: data: blob:; font-src 'self' http://shoka.localhost shoka: data:; media-src 'self' http://shoka.localhost shoka:; connect-src 'self' ipc: http://ipc.localhost http://shoka.localhost shoka:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' http://shoka.localhost shoka:; img-src 'self' http://shoka.localhost shoka: data: blob: https://s4.anilist.co; font-src 'self' http://shoka.localhost shoka: data:; media-src 'self' http://shoka.localhost shoka:; connect-src 'self' ipc: http://ipc.localhost http://shoka.localhost shoka:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
       "dangerousDisableAssetCspModification": ["style-src"]
     }
   },

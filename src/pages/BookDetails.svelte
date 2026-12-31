@@ -4,6 +4,7 @@
   import { app } from "../lib/app.svelte";
   import { ask } from "../lib/ask.svelte";
   import { i18n, t } from "../lib/i18n.svelte";
+  import AniListRow from "../parts/AniListRow.svelte";
   import Cover from "../parts/Cover.svelte";
   import GroupPicker from "../parts/GroupPicker.svelte";
   import Modal from "../parts/Modal.svelte";
@@ -79,6 +80,7 @@
           <div class="meter"><i style:width="{book.percent * 100}%"></i></div>
           <p class="soft small">{t("percentRead", { n: Math.max(1, Math.round(book.percent * 100)) })}</p>
         {/if}
+        <AniListRow book={book.id} title={book.title} />
         <h3>{t("shelves")}</h3>
         <GroupPicker of="shelf" item={book.id} chosen={book.shelves} {onchange} />
       {/if}

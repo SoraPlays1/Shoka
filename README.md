@@ -5,7 +5,8 @@ A desktop reader for manga and EPUB books, in English and Arabic.
 - **Books** stand on shelves with their own covers. Add EPUB files or whole folders, or drag them onto the window. Shoka keeps its own copy.
 - **Manga** is read from a folder on your computer: CBZ and ZIP files, or folders of images. Your files are never changed.
 - **Reading** remembers your place. Books have contents, bookmarks, search, and your choice of font, size and page color. Manga reads right to left, left to right or as one long strip, with one or two pages at a time.
-- **Private.** No accounts and no tracking. Your library stays on your computer.
+- **AniList**, if you want it. Link your account, and the manga and light novels you add go on your list there. Your progress follows as you read.
+- **Private.** No tracking, and no account needed. Your library stays on your computer, and AniList is told about it only if you link your account.
 
 ## Install
 

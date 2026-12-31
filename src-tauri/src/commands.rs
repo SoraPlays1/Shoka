@@ -3,6 +3,7 @@
 use crate::release::{self, NewRelease};
 use crate::App;
 use serde::Serialize;
+use shoka_core::anilist::{Candidate, Listing, SignInPage, Status};
 use shoka_core::books::{Book, BookEdit, Bookmark, ImportReport, OpenBook};
 use shoka_core::engine::{EngineStatus, Extension, Repo};
 use shoka_core::library::{Group, GroupKind, HistoryEntry};
@@ -13,7 +14,7 @@ use shoka_core::{Error, Library, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, Wry};
 use tauri_plugin_opener::OpenerExt;
 
 type S<'a> = State<'a, App>;
@@ -72,17 +73,21 @@ async fn move_files_dir(app: S<'_>, parent: PathBuf) -> Result<String> {
 #[tauri::command]
 async fn set_local_manga_dir(app: S<'_>, dir: Option<PathBuf>) -> Result<usize> {
     app.lib.set_setting("local_manga_dir", dir.map(|d| d.to_string_lossy().into_owned()).as_deref())?;
-    file_work(&app, |lib| lib.scan_local_manga()).await
+    scan_local_manga(app).await
 }
 
 #[tauri::command]
 async fn scan_local_manga(app: S<'_>) -> Result<usize> {
-    file_work(&app, |lib| lib.scan_local_manga()).await
+    let found = file_work(&app, |lib| lib.scan_local_manga()).await;
+    app.anilist.wake();
+    found
 }
 
 #[tauri::command]
 async fn restore_hidden_local_manga(app: S<'_>) -> Result<usize> {
-    app.lib.restore_hidden_local_manga()
+    let restored = app.lib.restore_hidden_local_manga();
+    app.anilist.wake();
+    restored
 }
 
 #[tauri::command]
@@ -132,11 +137,15 @@ async fn books(app: S<'_>) -> Result<Vec<Book>> {
 }
 #[tauri::command]
 async fn add_books(app: S<'_>, paths: Vec<PathBuf>) -> Result<ImportReport> {
-    file_work(&app, move |lib| Ok(lib.add_books(&paths))).await
+    let report = file_work(&app, move |lib| Ok(lib.add_books(&paths))).await;
+    app.anilist.wake();
+    report
 }
 #[tauri::command]
 async fn edit_book(app: S<'_>, id: i64, edit: BookEdit) -> Result<()> {
-    app.lib.edit_book(id, &edit)
+    app.lib.edit_book(id, &edit)?;
+    app.anilist.wake();
+    Ok(())
 }
 #[tauri::command]
 async fn set_book_cover(app: S<'_>, id: i64, image: Option<PathBuf>) -> Result<()> {
@@ -155,11 +164,16 @@ async fn open_book(app: S<'_>, id: i64) -> Result<OpenBook> {
 #[tauri::command]
 async fn close_book(app: S<'_>) -> Result<()> {
     app.books.close();
+    app.anilist.wake();
     Ok(())
 }
 #[tauri::command]
 async fn save_book_progress(app: S<'_>, id: i64, spine: i64, place: i64, percent: f64, finished: bool) -> Result<()> {
-    app.lib.save_book_progress(id, spine, place, percent, finished)
+    app.lib.save_book_progress(id, spine, place, percent, finished)?;
+    if finished {
+        app.anilist.wake();
+    }
+    Ok(())
 }
 #[tauri::command]
 async fn add_bookmark(app: S<'_>, book: i64, spine: i64, place: i64, percent: f64, excerpt: String) -> Result<Vec<Bookmark>> {
@@ -192,7 +206,9 @@ async fn refresh_manga(app: S<'_>, id: i64) -> Result<usize> {
 }
 #[tauri::command]
 async fn set_in_library(app: S<'_>, id: i64, in_library: bool, delete_downloads: bool) -> Result<()> {
-    file_work(&app, move |lib| lib.set_in_library(id, in_library, delete_downloads)).await
+    file_work(&app, move |lib| lib.set_in_library(id, in_library, delete_downloads)).await?;
+    app.anilist.wake();
+    Ok(())
 }
 #[tauri::command]
 async fn set_reading_mode(app: S<'_>, id: i64, mode: Option<String>) -> Result<()> {
@@ -204,11 +220,18 @@ async fn page_count(app: S<'_>, chapter: i64) -> Result<usize> {
 }
 #[tauri::command]
 async fn save_chapter_progress(app: S<'_>, id: i64, page: i64, page_count: i64) -> Result<()> {
-    app.lib.save_chapter_progress(id, page, page_count)
+    app.lib.save_chapter_progress(id, page, page_count)?;
+    // AniList counts whole chapters, so the pages in between are no news.
+    if page + 1 >= page_count {
+        app.anilist.wake();
+    }
+    Ok(())
 }
 #[tauri::command]
 async fn mark_read(app: S<'_>, chapters: Vec<i64>, read: bool) -> Result<()> {
-    app.lib.mark_read(&chapters, read)
+    app.lib.mark_read(&chapters, read)?;
+    app.anilist.wake();
+    Ok(())
 }
 
 #[tauri::command]
@@ -297,6 +320,60 @@ async fn open_source_manga(app: S<'_>, source: String, source_name: String, key:
 }
 
 #[tauri::command]
+async fn anilist_status(app: S<'_>) -> Result<Status> {
+    app.anilist.status()
+}
+/// Opens AniList in the reader's browser and waits for them to come back. Returns whether an account was linked.
+#[tauri::command]
+async fn anilist_link(app: S<'_>, handle: AppHandle, page: SignInPage) -> Result<bool> {
+    let open = |url: String| {
+        if crate::ANILIST_STAND_IN.is_some() {
+            tracing::info!("sign in at {url}");
+            return Ok(());
+        }
+        handle.opener().open_url(url, None::<&str>).map_err(|e| Error::Other(e.to_string()))
+    };
+    let linked = app.anilist.link(page, open).await?;
+    if let Some(window) = handle.get_webview_window("main").filter(|_| linked) {
+        let _ = window.set_focus();
+    }
+    Ok(linked)
+}
+#[tauri::command]
+async fn anilist_cancel_link(app: S<'_>) -> Result<()> {
+    app.anilist.cancel_link();
+    Ok(())
+}
+#[tauri::command]
+async fn anilist_unlink(app: S<'_>) -> Result<()> {
+    app.anilist.unlink()
+}
+#[tauri::command]
+async fn anilist_refresh(app: S<'_>) -> Result<()> {
+    app.anilist.refresh_account().await
+}
+#[tauri::command]
+async fn anilist_add_all(app: S<'_>) -> Result<()> {
+    app.anilist.add_all()
+}
+#[tauri::command]
+async fn anilist_listing(app: S<'_>, manga: Option<i64>, book: Option<i64>) -> Result<Option<Listing>> {
+    app.anilist.listing(manga, book)
+}
+#[tauri::command]
+async fn anilist_search(app: S<'_>, text: String) -> Result<Vec<Candidate>> {
+    app.anilist.search(&text).await
+}
+#[tauri::command]
+async fn anilist_choose(app: S<'_>, manga: i64, media: i64, title: String) -> Result<()> {
+    app.anilist.choose(manga, media, &title)
+}
+#[tauri::command]
+async fn anilist_set_sending(app: S<'_>, manga: i64, on: bool) -> Result<()> {
+    app.anilist.set_sending(manga, on)
+}
+
+#[tauri::command]
 async fn new_release(handle: AppHandle) -> Result<Option<NewRelease>> {
     release::newer_than(&handle.package_info().version).await
 }
@@ -360,6 +437,16 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'st
         sources,
         browse,
         open_source_manga,
+        anilist_status,
+        anilist_link,
+        anilist_cancel_link,
+        anilist_unlink,
+        anilist_refresh,
+        anilist_add_all,
+        anilist_listing,
+        anilist_search,
+        anilist_choose,
+        anilist_set_sending,
         new_release,
         open_link
     ]

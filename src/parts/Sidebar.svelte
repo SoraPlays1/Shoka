@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { api } from "../lib/api";
+  import { api, coverUrl } from "../lib/api";
   import { app, type Route } from "../lib/app.svelte";
   import { i18n, t } from "../lib/i18n.svelte";
   import Icon from "./Icon.svelte";
 
-  const places = ["manga", "books", "browse", "updates", "history", "downloads", "settings"] as const;
+  const places = $derived((["manga", "books", "browse", "updates", "history", "downloads", "anilist", "settings"] as const).filter((p) => p !== "anilist" || app.anilist?.available));
+  const account = $derived(app.anilist?.account);
   const active = $derived(app.trail[0].page);
   let queued = $state(0);
   $effect(() => {
@@ -18,9 +19,10 @@
 
 <nav>
   {#each places as p}
-    <button class={["plain", (active === p) && "on", (p === "settings") && "last"]} onclick={() => app.go({ page: p } as Route)} aria-current={active === p ? "page" : undefined} title={t(p)}>
-      <Icon name={p} size={20} />
-      <span class="label">{t(p)}</span>
+    <button class={["plain", (active === p) && "on", (p === "settings") && "last", (p === "anilist") && "account"]} onclick={() => app.go({ page: p } as Route)} aria-current={active === p ? "page" : undefined} title={t(p)}>
+      {#if p === "anilist" && account?.picture}<img src={coverUrl(account.picture)} alt="" />{:else}<Icon name={p} size={20} />{/if}
+      <span class="label oneline" dir="auto">{p === "anilist" && account ? account.name : t(p)}</span>
+      {#if p === "anilist" && app.anilist?.signed_out}<span class="alert" aria-label={t("anilistSignedOut")}>!</span>{/if}
       {#if p === "downloads" && queued}<span class="count">{i18n.number(queued)}</span>{/if}
     </button>
   {/each}
@@ -57,8 +59,28 @@
     color: var(--soft);
     font-weight: 400;
   }
-  .last {
+  .last:not(.account + .last),
+  .account {
     margin-top: auto;
+  }
+  img {
+    width: 26px;
+    height: 26px;
+    margin: -3px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .alert {
+    flex: none;
+    width: 18px;
+    margin-inline-start: auto;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
   }
   .update {
     margin-top: 8px;
@@ -70,8 +92,14 @@
       display: none;
     }
     button {
+      position: relative;
       justify-content: center;
       padding: 0;
+    }
+    .alert {
+      position: absolute;
+      top: 0;
+      inset-inline-end: 0;
     }
   }
 </style>

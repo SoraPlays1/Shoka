@@ -4,6 +4,7 @@ mod commands;
 mod protocol;
 mod release;
 
+use shoka_core::anilist::{AniList, Config, SystemVault};
 use shoka_core::books::OpenBooks;
 use shoka_core::engine::Engine;
 use shoka_core::online::Online;
@@ -12,11 +13,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Emitter, Manager, RunEvent};
 
+/// Shoka's number at AniList, from https://anilist.co/settings/developer. It isn't a secret.
+const ANILIST_CLIENT: &str = "62500";
+
+/// An address to use instead of AniList's, for testing. Fixed when building, so that nothing on the reader's computer can send
+/// their sign-in elsewhere.
+pub const ANILIST_STAND_IN: Option<&str> = option_env!("SHOKA_ANILIST_STAND_IN");
+
 pub struct App {
     pub lib: Arc<Library>,
     pub engine: Arc<Engine>,
     pub online: Arc<Online>,
     pub books: Arc<OpenBooks>,
+    pub anilist: Arc<AniList>,
     pub data_dir: PathBuf,
 }
 
@@ -36,6 +45,8 @@ fn main() {
             let state = open(app)?;
             let online = state.online.clone();
             tauri::async_runtime::spawn(async move { online.run_downloads().await });
+            let anilist = state.anilist.clone();
+            tauri::async_runtime::spawn(async move { anilist.run().await });
             app.manage(state);
             Ok(())
         })
@@ -67,7 +78,22 @@ fn open(app: &tauri::App) -> Result<App, Box<dyn std::error::Error>> {
     let online = Arc::new(Online::new(lib.clone(), engine.clone(), move |event| {
         let _ = handle.emit("online", event);
     }));
-    Ok(App { lib, engine, online, books: Arc::default(), data_dir })
+    let handle = app.handle().clone();
+    // Each library has a sign-in of its own, so trying things out never touches the real one.
+    let vault = SystemVault(format!("AniList for {}", data_dir.display()));
+    let anilist = Arc::new(AniList::new(lib.clone(), anilist_config(), Box::new(vault), move || {
+        let _ = handle.emit("anilist", ());
+    }));
+    Ok(App { lib, engine, online, books: Arc::default(), anilist, data_dir })
+}
+
+fn anilist_config() -> Config {
+    let mut config = Config::new(ANILIST_CLIENT);
+    if let Some(stand_in) = ANILIST_STAND_IN {
+        config.api = stand_in.into();
+        config.site = stand_in.into();
+    }
+    config
 }
 
 fn start_logging(data_dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {

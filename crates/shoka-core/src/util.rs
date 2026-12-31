@@ -45,8 +45,46 @@ fn take_digits(it: &mut std::iter::Peekable<std::str::Chars>) -> String {
 
 /// The chapter number in a file or folder name: the number after "ch"/"chapter" if there is one, else the last number.
 pub fn chapter_number(name: &str) -> Option<f64> {
+    let numbers = numbers(name);
+    let marked = numbers.iter().find(|(_, before)| ["chapter", "ch", "الفصل", "فصل"].iter().any(|w| before.ends_with(w)));
+    marked.or(numbers.last()).map(|n| n.0)
+}
+
+/// The volume number in a name like "Series v03" or "Series, Vol. 3 (Digital)".
+pub fn volume_number(name: &str) -> Option<f64> {
+    numbers(name).into_iter().find(|(_, before)| volume_marker(before).is_some()).map(|n| n.0)
+}
+
+/// Whether a file holds a whole volume, so that its number doesn't count chapters.
+pub fn is_volume(name: &str) -> bool {
+    volume_number(name).is_some() && chapter_number(name) == volume_number(name)
+}
+
+/// The text before a word like "vol", if that is how `before` ends.
+fn volume_marker(before: &str) -> Option<&str> {
+    ["volume", "vol", "v", "المجلد", "مجلد"].iter().find_map(|w| before.strip_suffix(w)).filter(|rest| !rest.ends_with(char::is_alphanumeric))
+}
+
+/// A book's title without its volume number or anything in brackets: "Series, Vol. 3 (light novel)" becomes "series".
+pub fn without_volume(title: &str) -> String {
+    let mut depth = 0;
+    let open: String = title
+        .chars()
+        .filter(|c| {
+            depth += i32::from(matches!(c, '(' | '['));
+            let keep = depth <= 0;
+            depth -= i32::from(matches!(c, ')' | ']'));
+            keep
+        })
+        .collect();
+    let cut = numbers(&open).into_iter().find_map(|(_, before)| volume_marker(&before).map(String::from));
+    cut.unwrap_or_else(|| open.to_lowercase()).trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '!' | '?')).to_string()
+}
+
+/// Every number in a name, with the lower-case text before it.
+fn numbers(name: &str) -> Vec<(f64, String)> {
     let chars: Vec<char> = name.to_lowercase().chars().collect();
-    let mut found = None;
+    let mut found = Vec::new();
     let mut i = 0;
     while i < chars.len() {
         if !chars[i].is_ascii_digit() {
@@ -57,14 +95,9 @@ pub fn chapter_number(name: &str) -> Option<f64> {
         while i < chars.len() && (chars[i].is_ascii_digit() || (chars[i] == '.' && chars.get(i + 1).is_some_and(|c| c.is_ascii_digit()))) {
             i += 1;
         }
-        let value = chars[start..i].iter().collect::<String>().parse::<f64>().ok();
-        let before: String = chars[..start].iter().collect();
-        let before = before.trim_end_matches([' ', '.', '_', '-', '#']);
-        if value.is_some() && ["chapter", "ch", "الفصل", "فصل"].iter().any(|w| before.ends_with(w)) {
-            return value;
-        }
-        if value.is_some() {
-            found = value;
+        if let Ok(value) = chars[start..i].iter().collect::<String>().parse() {
+            let before: String = chars[..start].iter().collect();
+            found.push((value, before.trim_end_matches([' ', '.', '_', '-', '#']).to_string()));
         }
     }
     found
@@ -141,6 +174,25 @@ mod tests {
         assert_eq!(chapter_number("Series v02 007"), Some(7.0));
         assert_eq!(chapter_number("الفصل 14"), Some(14.0));
         assert_eq!(chapter_number("Prologue"), None);
+    }
+
+    #[test]
+    fn tells_volumes_from_chapters() {
+        assert!(is_volume("Frieren v03"));
+        assert!(is_volume("Frieren Vol. 3"));
+        assert!(!is_volume("Series v02 007"));
+        assert!(!is_volume("Vol. 3 Ch. 12.5"));
+        assert!(!is_volume("Chapter 3"));
+        assert!(!is_volume("Rev 3"));
+        assert_eq!(volume_number("Spice and Wolf, Vol. 12 (light novel)"), Some(12.0));
+    }
+
+    #[test]
+    fn takes_volumes_out_of_titles() {
+        assert_eq!(without_volume("Spice and Wolf, Vol. 1 (light novel)"), "spice and wolf");
+        assert_eq!(without_volume("Overlord Volume 3: The Bloody Valkyrie"), "overlord");
+        assert_eq!(without_volume("86--EIGHTY-SIX, Vol. 2"), "86--eighty-six");
+        assert_eq!(without_volume("KONOSUBA!"), "konosuba!");
     }
 
     #[test]

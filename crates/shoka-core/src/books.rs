@@ -224,6 +224,8 @@ impl Library {
             "UPDATE book SET title = ?, author = ?, series = ?, series_index = ? WHERE id = ?",
             params![title, edit.author.trim(), edit.series.trim(), edit.series_index, id],
         )?;
+        // With better details it may be found on AniList after all.
+        self.db().execute("UPDATE anilist SET state = 'new' WHERE book_id = ? AND state = 'unmatched'", [id])?;
         Ok(())
     }
 
