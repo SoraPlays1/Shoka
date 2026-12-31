@@ -69,7 +69,7 @@
   }
 
   $effect(() => {
-    if (count && chapter) app.reading = { manga: mangaId, line: `${chapter.name} · ${t("pageOfPages", { n: page + 1, total: count })}` };
+    if (count && chapter) app.reading = { manga: mangaId, line: t("readingNow", { place: `${chapter.name} · ${t("pageOfPages", { n: page + 1, total: count })}` }) };
   });
 
   let unsaved: number | null = null;

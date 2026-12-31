@@ -249,8 +249,10 @@ fn is_adult(genre: &str) -> bool {
     genre == "adult" || ["hentai", "erotic", "pornograph", "18+", "r18", "r-18"].iter().any(|w| genre.contains(w))
 }
 
-/// Text as Discord takes it: not too long, counted the way JavaScript does, and at least two characters.
+/// Text as Discord takes it: not too long, counted the way JavaScript does, and at least two characters. The invisible marks that
+/// keep Arabic and English apart on Shoka's own pages stay behind.
 fn line(text: &str) -> String {
+    let text = text.replace(['\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'], "");
     let text = text.trim();
     let length = |t: &str| t.encode_utf16().count();
     if length(text) < 2 {

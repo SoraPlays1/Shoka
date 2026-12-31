@@ -176,6 +176,7 @@ async fn finds_discord_again() {
 #[test]
 fn lines_fit() {
     assert_eq!(line(" Frieren "), "Frieren");
+    assert_eq!(line("Reading \u{2068}Chapter 1\u{2069}"), "Reading Chapter 1");
     assert_eq!(line("X").encode_utf16().count(), 3);
     let long = line(&"👻".repeat(100));
     assert!(long.ends_with("👻…") && (127..=128).contains(&long.encode_utf16().count()));

@@ -150,6 +150,7 @@ export const ar: Record<Key, Message> = {
   magnifierText: "المكبّر: انقر على جزء من الصفحة لتكبيره، ثم اسحب للتحريك (Z)",
   page: "الصفحة",
   pageOfPages: "الصفحة {n} من {total}",
+  readingNow: "قراءة {place}",
   discord: "عرض ما أقرؤه على Discord",
   discordText:
     "أثناء القراءة يرى الآخرون العنوان والغلاف والفصل والصفحة في ملفك على Discord. يجب أن يكون Discord مفتوحًا على هذا الجهاز. يبحث Shoka عن العنوان في AniList لإيجاد الغلاف، ولا يعرض العناوين المصنّفة للبالغين (+18).",

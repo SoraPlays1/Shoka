@@ -155,6 +155,7 @@ export const en = {
   magnifier: "Magnifier",
   magnifierText: "Magnifier: click a panel to zoom in, then drag to move (Z)",
   pageOfPages: "Page {n} of {total}",
+  readingNow: "Reading {place}",
   discord: "Show what I’m reading on Discord",
   discordText:
     "While you read, others see the title, cover, chapter and page on your Discord profile. Discord has to be open on this computer. Shoka looks the title up on AniList for the cover, and leaves out titles marked 18+.",

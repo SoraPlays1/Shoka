@@ -154,7 +154,9 @@
     return label;
   };
   $effect(() => {
-    if (at) app.reading = { book: id, line: [chapterAt(at.spine), t("percentRead", { n: Math.round(at.percent * 100) })].filter(Boolean).join(" · ") };
+    if (!at) return;
+    const [chapter, n] = [chapterAt(at.spine), Math.round(at.percent * 100)];
+    app.reading = { book: id, line: chapter ? t("readingNow", { place: `${chapter} · ${n}%` }) : t("percentRead", { n }) };
   });
   const matchCount = $derived(results.reduce((n, r) => n + r.matches.length, 0));
   const percent = $derived(Math.round((dragging ?? at?.percent ?? 0) * 100));
