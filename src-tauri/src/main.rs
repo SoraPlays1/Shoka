@@ -36,6 +36,9 @@ pub struct App {
 }
 
 fn main() {
+    if let Some(code) = shoka_core::java::run_if_asked() {
+        std::process::exit(code);
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
@@ -79,7 +82,7 @@ fn open(app: &tauri::App) -> Result<App, Box<dyn std::error::Error>> {
     tracing::info!("Shoka {} started", app.package_info().version);
 
     let lib = Arc::new(Library::open(&data_dir, &files_dir)?);
-    let engine = Arc::new(Engine::new(data_dir.join("engine")));
+    let engine = Arc::new(Engine::new(data_dir.join("engine"), std::env::current_exe()?));
     let handle = app.handle().clone();
     let online = Arc::new(Online::new(lib.clone(), engine.clone(), move |event| {
         let _ = handle.emit("online", event);

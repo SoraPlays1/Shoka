@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::Mutex;
 
 struct Package {
@@ -64,6 +64,7 @@ pub struct Repo {
 
 pub struct Engine {
     dir: PathBuf,
+    shoka: PathBuf,
     web: reqwest::Client,
     running: Mutex<Option<Running>>,
     installing: Mutex<()>,
@@ -84,9 +85,10 @@ struct Client {
 }
 
 impl Engine {
-    pub fn new(dir: PathBuf) -> Engine {
+    /// `shoka` is this program, or another that calls [`crate::java::run_if_asked`].
+    pub fn new(dir: PathBuf, shoka: PathBuf) -> Engine {
         let web = reqwest::Client::builder().user_agent("Shoka").connect_timeout(Duration::from_secs(20)).build().unwrap_or_default();
-        Engine { dir, web, running: Mutex::new(None), installing: Mutex::new(()) }
+        Engine { dir, shoka, web, running: Mutex::new(None), installing: Mutex::new(()) }
     }
 
     pub fn is_installed(&self) -> bool {
@@ -163,8 +165,7 @@ impl Engine {
         let password: String = secret.iter().map(|b| format!("{b:02x}")).collect();
         let log = std::fs::File::create(self.dir.join("engine.log"))?;
 
-        let java = self.dir.join("java").join("bin").join(if cfg!(windows) { "java.exe" } else { "java" });
-        let mut command = Command::new(java);
+        let mut command = crate::java::command(&self.dir.join("java"), &self.shoka);
         command.args(["-Xmx768m", "-Djava.awt.headless=true"]).env("TMP", &temp).env("TEMP", &temp);
         for (key, value) in [
             ("rootDir", data.to_string_lossy().as_ref()),
@@ -584,13 +585,14 @@ mod tests {
     #[tokio::test]
     async fn needs_downloading_first_and_guards_image_addresses() {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::new(dir.path().into());
+        let engine = Engine::new(dir.path().into(), "shoka.exe".into());
         assert!(matches!(engine.list().await, Err(Error::EngineMissing)));
         assert!(matches!(engine.image("http://example.org/a.png").await, Err(Error::NotFound)));
         assert!(matches!(engine.image("/api/v1/../graphql").await, Err(Error::NotFound)));
     }
 
-    /// Runs the real engine. Point SHOKA_ENGINE_DIR at an installed copy, then: cargo test -p shoka-core -- --ignored
+    /// Runs the real engine. Point SHOKA_ENGINE_DIR at an installed copy, and SHOKA_EXE at a built Shoka if
+    /// that copy is in a folder with letters other than a to z. Then: cargo test -p shoka-core -- --ignored
     #[tokio::test]
     #[ignore]
     async fn real_engine_browses_and_reads() {
@@ -600,7 +602,7 @@ mod tests {
         std::fs::write(chapter.join("1.png"), crate::samples::page_png(1, [90, 90, 90])).unwrap();
         std::fs::write(chapter.join("2.png"), crate::samples::page_png(2, [90, 90, 90])).unwrap();
 
-        let engine = Engine::new(dir);
+        let engine = Engine::new(dir, std::env::var_os("SHOKA_EXE").unwrap_or_default().into());
         let page = engine.browse("0", BrowseKind::Popular, "", 1).await.unwrap();
         let item = page.items.iter().find(|i| i.title == "Test Manga").unwrap();
         let manga = MangaRef { source_id: "0".into(), key: item.key.clone(), title: item.title.clone() };

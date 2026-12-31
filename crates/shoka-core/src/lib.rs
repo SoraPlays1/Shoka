@@ -7,6 +7,7 @@ mod download;
 pub mod engine;
 pub mod epub;
 pub mod error;
+pub mod java;
 pub mod library;
 pub mod manga;
 pub mod online;
