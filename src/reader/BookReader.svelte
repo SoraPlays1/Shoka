@@ -7,6 +7,7 @@
   import Icon from "../parts/Icon.svelte";
   import type { Match } from "./book-text";
   import { BookView, colorsFor, type Position } from "./book-view";
+  import AutoScroll from "./AutoScroll.svelte";
   import ReaderFrame from "./ReaderFrame.svelte";
 
   let { id }: { id: number } = $props();
@@ -160,6 +161,7 @@
 
 <ReaderFrame bind:this={frame} title={book?.title ?? ""} subtitle={at ? chapterAt(at.spine) : ""} {bars} onback={() => app.back()} panel={panel ? side : undefined}>
   {#snippet tools()}
+    <AutoScroll {at} ready={!!at && !at.finished && !panel && dragging === null} turn={next} />
     <button class={["plain icon", (panel === "contents") && "on"]} onclick={() => (panel = panel === "contents" ? "" : "contents")} title={t("contents")} aria-label={t("contents")}><Icon name="list" /></button>
     <button class={["plain icon", (panel === "search") && "on"]} onclick={() => (panel = panel === "search" ? "" : "search")} title={t("searchInBook")} aria-label={t("searchInBook")}><Icon name="search" /></button>
     <button class="plain icon" onclick={toggleBookmark} disabled={!at} title={t(here ? "removeBookmark" : "addBookmark")} aria-label={t(here ? "removeBookmark" : "addBookmark")}><Icon name="bookmark" fill={!!here} /></button>

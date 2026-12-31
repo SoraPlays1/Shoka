@@ -3586,11 +3586,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shoka"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "percent-encoding",
- "reqwest",
- "semver",
  "serde",
  "serde_json",
  "shoka-core",
@@ -3608,7 +3606,7 @@ dependencies = [
 
 [[package]]
 name = "shoka-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -3618,6 +3616,7 @@ dependencies = [
  "reqwest",
  "roxmltree",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "sha2",

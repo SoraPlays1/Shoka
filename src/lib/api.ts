@@ -196,6 +196,13 @@ export interface AniListCandidate {
   cover: string | null;
 }
 
+export interface NewRelease {
+  version: string;
+  url: string;
+  /** If not, it has to be downloaded from its web page. */
+  installable: boolean;
+}
+
 export type OnlineEvent =
   | { type: "downloads"; chapter_id: number | null }
   | { type: "checking"; done: number; total: number }
@@ -273,7 +280,9 @@ export const api = {
   anilistChoose: (manga: number, media: number, title: string) => invoke<void>("anilist_choose", { manga, media, title }),
   anilistSetSending: (manga: number, on: boolean) => invoke<void>("anilist_set_sending", { manga, on }),
 
-  newRelease: () => invoke<{ version: string; url: string } | null>("new_release"),
+  newRelease: () => invoke<NewRelease | null>("new_release"),
+  downloadUpdate: () => invoke<void>("download_update"),
+  installUpdate: () => invoke<void>("install_update"),
   openLink: (url: string) => invoke<void>("open_link", { url }),
 };
 

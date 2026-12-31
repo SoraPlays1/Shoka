@@ -1,5 +1,6 @@
 //! Downloads, runs and talks to the engine: Suwayomi-Server on a private copy of Java (see ADRs 0001 and 0004).
 
+use crate::download::download;
 use crate::error::{Error, Result};
 use crate::manga::{ChapterDetails, MangaDetails};
 use crate::sources::{BrowseItem, BrowseKind, BrowsePage, FetchedManga, MangaRef, Rating, Source, Sources};
@@ -7,11 +8,9 @@ use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
-use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, Command};
 use tokio::sync::Mutex;
 
@@ -117,9 +116,9 @@ impl Engine {
 
         let total = java.size + ENGINE.size;
         let zip = temp.join("java.zip");
-        self.download_package(java, &zip, |n| progress(n, total)).await?;
+        download(&self.web, java.url, java.sha256, &zip, |n| progress(n, total)).await?;
         let jar = temp.join("engine.jar");
-        self.download_package(&ENGINE, &jar, |n| progress(java.size + n, total)).await?;
+        download(&self.web, ENGINE.url, ENGINE.sha256, &jar, |n| progress(java.size + n, total)).await?;
 
         let unpacked = temp.join("java");
         let into = unpacked.clone();
@@ -130,32 +129,6 @@ impl Engine {
         let _ = tokio::fs::remove_dir_all(&temp).await;
         tokio::fs::write(self.dir.join("version"), ENGINE_VERSION).await?;
         Ok(())
-    }
-
-    async fn download_package(&self, package: &Package, to: &Path, progress: impl Fn(u64)) -> Result<()> {
-        let response = self.web.get(package.url).send().await?.error_for_status()?;
-        let mut stream = response.bytes_stream();
-        let mut file = tokio::fs::File::create(to).await?;
-        let mut hasher = Sha256::new();
-        let (mut done, mut told) = (0u64, Instant::now());
-        while let Some(chunk) = tokio::time::timeout(Duration::from_secs(60), stream.next()).await.map_err(|_| Error::Network("the download stalled".into()))? {
-            let chunk = chunk?;
-            hasher.update(&chunk);
-            file.write_all(&chunk).await?;
-            done += chunk.len() as u64;
-            if told.elapsed() > Duration::from_millis(150) {
-                progress(done);
-                told = Instant::now();
-            }
-        }
-        file.sync_all().await?;
-        progress(done);
-        let hash: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if hash == package.sha256 {
-            Ok(())
-        } else {
-            Err(Error::Checksum)
-        }
     }
 
     /// Starts the engine if it isn't running, and returns a way to talk to it.
@@ -180,6 +153,10 @@ impl Engine {
     async fn start(&self) -> Result<Running> {
         let data = self.dir.join("data");
         std::fs::create_dir_all(&data)?;
+        // The engine names covers by its own numbers. In the shared temp folder, every engine on this computer would mix them up.
+        let temp = self.dir.join("temp");
+        let _ = tokio::fs::remove_dir_all(&temp).await;
+        std::fs::create_dir_all(&temp)?;
         let port = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
         let mut secret = [0u8; 24];
         getrandom::fill(&mut secret).map_err(|e| Error::Other(e.to_string()))?;
@@ -188,7 +165,7 @@ impl Engine {
 
         let java = self.dir.join("java").join("bin").join(if cfg!(windows) { "java.exe" } else { "java" });
         let mut command = Command::new(java);
-        command.args(["-Xmx768m", "-Djava.awt.headless=true"]);
+        command.args(["-Xmx768m", "-Djava.awt.headless=true"]).env("TMP", &temp).env("TEMP", &temp);
         for (key, value) in [
             ("rootDir", data.to_string_lossy().as_ref()),
             // Without these the whole network could use the engine.
@@ -631,6 +608,7 @@ mod tests {
         assert_eq!(fetched.chapters[0].name, "Chapter 1");
         let pages = engine.pages(&manga, &fetched.chapters[0].key).await.unwrap();
         assert_eq!(engine.image(&pages[1]).await.unwrap(), crate::samples::page_png(2, [90, 90, 90]));
+        assert!(engine.dir.join("temp/Tachidesk").exists(), "the engine must not share its covers with others");
         assert!(engine.extensions().await.unwrap().is_empty());
         // Shoka looks at a page itself, while the engine fetches an index.
         assert_eq!(engine.add_repo("http://127.0.0.1:9/none").await.unwrap_err().code(), "network");

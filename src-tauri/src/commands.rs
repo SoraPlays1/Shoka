@@ -1,6 +1,5 @@
 //! What the interface can ask for. Each command is a thin wrapper: the work happens in `shoka-core`.
 
-use crate::release::{self, NewRelease};
 use crate::App;
 use serde::Serialize;
 use shoka_core::anilist::{Candidate, Listing, SignInPage, Status};
@@ -9,6 +8,7 @@ use shoka_core::engine::{EngineStatus, Extension, Repo};
 use shoka_core::library::{Group, GroupKind, HistoryEntry};
 use shoka_core::manga::{Chapter, Download, Manga, Update};
 use shoka_core::online::BrowseResult;
+use shoka_core::release::NewRelease;
 use shoka_core::sources::{BrowseKind, Source, Sources};
 use shoka_core::{Error, Library, Result};
 use std::collections::BTreeMap;
@@ -20,7 +20,7 @@ use tauri_plugin_opener::OpenerExt;
 type S<'a> = State<'a, App>;
 
 /// Settings the interface may write directly. The rest have commands of their own because changing them does work.
-const PLAIN_SETTINGS: &[&str] = &["theme", "language", "show_adult", "last_place", "book_view", "manga_view", "library_view"];
+const PLAIN_SETTINGS: &[&str] = &["theme", "language", "show_adult", "last_place", "book_view", "manga_view", "library_view", "auto_scroll"];
 
 /// Runs slow file work away from the threads that keep the app responsive.
 async fn file_work<T: Send + 'static>(app: &App, f: impl FnOnce(Arc<Library>) -> Result<T> + Send + 'static) -> Result<T> {
@@ -374,8 +374,20 @@ async fn anilist_set_sending(app: S<'_>, manga: i64, on: bool) -> Result<()> {
 }
 
 #[tauri::command]
-async fn new_release(handle: AppHandle) -> Result<Option<NewRelease>> {
-    release::newer_than(&handle.package_info().version).await
+async fn new_release(app: S<'_>) -> Result<Option<NewRelease>> {
+    app.releases.newer().await
+}
+#[tauri::command]
+async fn download_update(app: S<'_>, handle: AppHandle) -> Result<()> {
+    app.releases.download(|done, total| drop(handle.emit("update-progress", [done, total]))).await
+}
+/// Closes Shoka, puts the downloaded version in its place and opens that.
+#[tauri::command]
+async fn install_update(app: S<'_>, handle: AppHandle) -> Result<()> {
+    app.engine.stop().await;
+    app.releases.install()?;
+    handle.exit(0);
+    Ok(())
 }
 /// Opens a web address in the reader's browser.
 #[tauri::command]
@@ -448,6 +460,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'st
         anilist_choose,
         anilist_set_sending,
         new_release,
+        download_update,
+        install_update,
         open_link
     ]
 }

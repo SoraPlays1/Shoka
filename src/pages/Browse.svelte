@@ -4,6 +4,7 @@
   import { app } from "../lib/app.svelte";
   import { ask } from "../lib/ask.svelte";
   import { i18n, t } from "../lib/i18n.svelte";
+  import { allowedSources, sourcesIn } from "../lib/sources";
   import Empty from "../parts/Empty.svelte";
   import Icon from "../parts/Icon.svelte";
 
@@ -100,18 +101,12 @@
   const hidden = $derived((extensions?.length ?? 0) - allowed.length);
   const matching = $derived(allowed.filter((e) => (!lang || e.lang === lang || e.lang === "all") && e.name.toLowerCase().includes(query.trim().toLowerCase())));
   const updates = $derived(allowed.filter((e) => e.has_update).map((e) => e.id));
-  const visibleSources = $derived((sources ?? []).filter((s) => app.showAdult || s.rating !== "adult"));
+  const visibleSources = $derived(allowedSources(sources ?? [], app.showAdult));
   const hiddenSources = $derived((sources?.length ?? 0) - visibleSources.length);
-  // One extension can bring a source for every language it covers, so put the likely ones first.
-  const rank = (s: Source) => (s.lang === i18n.lang ? 0 : s.lang === "en" ? 1 : s.lang === "all" ? 2 : 3);
   const sourceLanguages = $derived(byName([...new Set(visibleSources.map((s) => s.lang))]));
   // A remembered language may have left with its extension.
   const sourceLang = $derived(sourceLanguages.includes(app.libraryView.sourceLang) ? app.libraryView.sourceLang : "");
-  const shownSources = $derived(
-    visibleSources
-      .filter((s) => (!sourceLang || s.lang === sourceLang || s.lang === "all") && s.name.toLowerCase().includes(query.trim().toLowerCase()))
-      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, i18n.lang)),
-  );
+  const shownSources = $derived(sourcesIn(visibleSources, sourceLang, i18n.lang).filter((s) => s.name.toLowerCase().includes(query.trim().toLowerCase())));
   const badge = (rating: Rating) => (rating === "adult" ? "18+" : rating === "mixed" ? t("adultSome") : "");
 </script>
 
@@ -128,6 +123,7 @@
     {#if engine?.installed}
       <button class={["plain tab", (tab === "sources") && "on"]} onclick={() => app.replace({ page: "browse", tab: "sources" })}>{t("sources")}</button>
       <button class={["plain tab", (tab === "extensions") && "on"]} onclick={() => app.replace({ page: "browse", tab: "extensions" })}>{t("extensions")}</button>
+      <button class="main" onclick={() => app.go({ page: "search-all" })}><Icon name="search" />{t("searchAll")}</button>
     {/if}
   </div>
 

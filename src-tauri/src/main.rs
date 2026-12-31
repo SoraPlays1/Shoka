@@ -2,12 +2,12 @@
 
 mod commands;
 mod protocol;
-mod release;
 
 use shoka_core::anilist::{AniList, Config, SystemVault};
 use shoka_core::books::OpenBooks;
 use shoka_core::engine::Engine;
 use shoka_core::online::Online;
+use shoka_core::release::{Home, Releases};
 use shoka_core::Library;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,12 +20,18 @@ const ANILIST_CLIENT: &str = "62500";
 /// their sign-in elsewhere.
 pub const ANILIST_STAND_IN: Option<&str> = option_env!("SHOKA_ANILIST_STAND_IN");
 
+/// `owner/name` on GitHub, set when building a release. Without it, Shoka doesn't look for newer versions.
+const RELEASE_REPO: Option<&str> = option_env!("SHOKA_RELEASE_REPO");
+/// An address to use instead of GitHub's, for testing. Fixed when building for the same reason.
+const RELEASE_STAND_IN: Option<&str> = option_env!("SHOKA_RELEASE_STAND_IN");
+
 pub struct App {
     pub lib: Arc<Library>,
     pub engine: Arc<Engine>,
     pub online: Arc<Online>,
     pub books: Arc<OpenBooks>,
     pub anilist: Arc<AniList>,
+    pub releases: Releases,
     pub data_dir: PathBuf,
 }
 
@@ -84,7 +90,8 @@ fn open(app: &tauri::App) -> Result<App, Box<dyn std::error::Error>> {
     let anilist = Arc::new(AniList::new(lib.clone(), anilist_config(), Box::new(vault), move || {
         let _ = handle.emit("anilist", ());
     }));
-    Ok(App { lib, engine, online, books: Arc::default(), anilist, data_dir })
+    let releases = Releases::new(release_home(), app.package_info().version.clone(), data_dir.join("update"));
+    Ok(App { lib, engine, online, books: Arc::default(), anilist, releases, data_dir })
 }
 
 fn anilist_config() -> Config {
@@ -94,6 +101,15 @@ fn anilist_config() -> Config {
         config.site = stand_in.into();
     }
     config
+}
+
+fn release_home() -> Option<Home> {
+    let mut home = Home::github(RELEASE_REPO.filter(|r| !r.is_empty())?);
+    if let Some(stand_in) = RELEASE_STAND_IN {
+        home.api = stand_in.into();
+        home.site = stand_in.into();
+    }
+    Some(home)
 }
 
 fn start_logging(data_dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {

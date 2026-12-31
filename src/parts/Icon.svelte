@@ -25,6 +25,8 @@
     shelf: "M4 20h16M6 20V8h3v12M11 20V5h3v15M16.500 20V10h2.500v10",
     anilist: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20.500c.600-4 3.500-6 7.500-6s6.900 2 7.500 6",
     outside: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+    play: "M8 5l11 7-11 7z",
+    pause: "M9 5v14M15 5v14",
     puzzle: "M10 4.500a2 2 0 1 1 4 0V6h4v4h1.500a2 2 0 1 1 0 4H18v5h-5v-1.500a2 2 0 1 0-4 0V19H5v-5h1.500a2 2 0 1 0 0-4H5V6h5z",
   };
   export type IconName = keyof typeof shapes;

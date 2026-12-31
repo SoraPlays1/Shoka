@@ -3,12 +3,14 @@
 pub mod anilist;
 pub mod books;
 pub mod comics;
+mod download;
 pub mod engine;
 pub mod epub;
 pub mod error;
 pub mod library;
 pub mod manga;
 pub mod online;
+pub mod release;
 #[cfg(any(test, feature = "samples"))]
 pub mod samples;
 pub mod sources;

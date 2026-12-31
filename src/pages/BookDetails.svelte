@@ -40,7 +40,11 @@
     const answer = await ask({ title: t("removeNamed", { name: book.title }), text: t("removeBookText"), yes: t("remove"), danger: true });
     if (answer && (await run(() => api.removeBook(book.id)))) onclose();
   }
-  const read = () => app.go({ page: "read-book", id: book.id });
+  async function read() {
+    // A finished book is saved at its last page.
+    if (book.finished && !(await run(() => api.saveBookProgress(book.id, 0, 0, 0, false)))) return;
+    app.go({ page: "read-book", id: book.id });
+  }
   const action = $derived(book.finished ? "readAgain" : book.percent > 0 ? "continueReading" : "read");
 </script>
 

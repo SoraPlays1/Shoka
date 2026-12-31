@@ -7,6 +7,14 @@
   const places = $derived((["manga", "books", "browse", "updates", "history", "downloads", "anilist", "settings"] as const).filter((p) => p !== "anilist" || app.anilist?.available));
   const account = $derived(app.anilist?.account);
   const active = $derived(app.trail[0].page);
+  const downloading = $derived(app.update === "ready" ? null : app.update);
+  const updateLabel = $derived(
+    downloading
+      ? t("updateDownloading", { n: Math.round((downloading.done / downloading.total) * 100) })
+      : app.update === "ready"
+        ? t("updateRestart")
+        : t("newVersion", { version: app.release?.version ?? "" }),
+  );
   let queued = $state(0);
   $effect(() => {
     app.downloadsTick;
@@ -27,8 +35,8 @@
     </button>
   {/each}
   {#if app.release}
-    <button class="main update" onclick={() => api.openLink(app.release!.url).catch((e) => app.fail(e))} title={t("newVersion", { version: app.release.version })}>
-      <Icon name="downloads" size={18} /><span class="label">{t("newVersion", { version: app.release.version })}</span>
+    <button class="main update" onclick={() => app.getUpdate()} disabled={!!downloading} title={updateLabel}>
+      <Icon name={app.update === "ready" ? "refresh" : "downloads"} size={18} /><span class="label">{updateLabel}</span>
     </button>
   {/if}
 </nav>

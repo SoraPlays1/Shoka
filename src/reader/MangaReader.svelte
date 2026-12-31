@@ -6,6 +6,7 @@
   import { t } from "../lib/i18n.svelte";
   import Empty from "../parts/Empty.svelte";
   import Icon from "../parts/Icon.svelte";
+  import AutoScroll from "./AutoScroll.svelte";
   import ReaderFrame from "./ReaderFrame.svelte";
   import { spreads } from "./spreads";
 
@@ -23,6 +24,7 @@
   let bars = $state(true);
   const wide = new SvelteSet<number>();
   const broken = new SvelteSet<number>();
+  const loaded = new SvelteSet<number>();
   let retries = $state<Record<number, number>>({});
   let saveTimer = 0;
 
@@ -82,6 +84,16 @@
       save();
     } else if (count) ended = true;
   }
+  /** The page a vertical strip is on its way to. Pages have no height until they load, so it moves each time one above it does. */
+  let aim = $state<number | null>(null);
+  /** Changes with every movement in a vertical strip, where a page can be many screens long. */
+  let moves = $state(0);
+  let atBottom = $state(false);
+  const over = $derived(mode === "vertical" ? atBottom : ended);
+  const onScreen = $derived(mode === "vertical" ? [page] : (pairs[spread] ?? []));
+  const autoReady = $derived(count > 0 && aim === null && (over ? !!nextChapter : onScreen.every((n) => loaded.has(n))));
+  const autoTurn = () => (over ? openChapter(nextChapter) : next());
+
   function previous() {
     if (mode === "vertical") return strip?.scrollBy({ top: -strip.clientHeight * 0.85, behavior: "smooth" });
     if (ended) ended = false;
@@ -98,10 +110,19 @@
   }
 
   function scrollToPage(n: number) {
-    strip?.querySelectorAll<HTMLElement>("[data-page]")[n]?.scrollIntoView();
+    aim = n;
+    keepAim();
+  }
+  function keepAim() {
+    if (aim === null || !strip) return;
+    const slots = [...strip.querySelectorAll<HTMLElement>("[data-page]")].slice(0, aim + 1);
+    slots.at(-1)?.scrollIntoView();
+    if (slots.every((s) => s.querySelector("img")?.complete ?? true)) aim = null;
   }
   function scrolled() {
-    if (!strip) return;
+    if (!strip || aim !== null) return;
+    moves++;
+    atBottom = strip.scrollTop + strip.clientHeight >= strip.scrollHeight - 4;
     const middle = strip.scrollTop + strip.clientHeight / 2;
     const all = [...strip.querySelectorAll<HTMLElement>("[data-page]")];
     let now = all.findLastIndex((el) => el.offsetTop <= middle);
@@ -124,6 +145,7 @@
 
   function key(e: KeyboardEvent) {
     if (e.ctrlKey || e.altKey || e.metaKey || (e.target as Element)?.closest?.("input, select")) return;
+    aim = null;
     const forward = mode === "rtl" ? "ArrowLeft" : "ArrowRight";
     const backward = mode === "rtl" ? "ArrowRight" : "ArrowLeft";
     if (mode === "vertical" && (e.key === "ArrowDown" || e.key === "ArrowUp")) strip?.scrollBy({ top: e.key === "ArrowDown" ? 120 : -120 });
@@ -140,6 +162,7 @@
 
   let turned = 0;
   function wheel(e: WheelEvent) {
+    aim = null;
     if (mode === "vertical" || e.timeStamp - turned < 220 || Math.abs(e.deltaY) < 8) return;
     turned = e.timeStamp;
     if (e.deltaY > 0) next();
@@ -160,8 +183,14 @@
   const sized = (n: number) => (e: Event) => {
     const img = e.currentTarget as HTMLImageElement;
     broken.delete(n);
+    loaded.add(n);
+    keepAim();
     if (img.naturalWidth > img.naturalHeight) wide.add(n);
   };
+  function failedToLoad(n: number) {
+    broken.add(n);
+    tick().then(keepAim);
+  }
   function retry(n: number) {
     broken.delete(n);
     retries[n] = (retries[n] ?? 0) + 1;
@@ -182,7 +211,7 @@
       }}><Icon name="refresh" />{t("pageFailed", { n: n + 1 })}</button
     >
   {:else}
-    <img src={pageUrl(chapterId, n, retries[n])} alt={t("pageNumber", { n: n + 1 })} onload={sized(n)} onerror={() => broken.add(n)} draggable="false" />
+    <img src={pageUrl(chapterId, n, retries[n])} alt={t("pageNumber", { n: n + 1 })} onload={sized(n)} onerror={() => failedToLoad(n)} draggable="false" />
   {/if}
 {/snippet}
 
@@ -212,6 +241,7 @@
 
 <ReaderFrame bind:this={frame} title={manga?.title ?? ""} subtitle={chapter?.name ?? ""} {bars} onback={() => app.back()}>
   {#snippet tools()}
+    <AutoScroll at={`${spread} ${ended} ${moves}`} ready={autoReady} turn={autoTurn} />
     <select value={mode} onchange={(e) => setMode(e.currentTarget.value as ReadingMode)} aria-label={t("readingDirection")}>
       <option value="rtl">{t("mode_rtl")}</option>
       <option value="ltr">{t("mode_ltr")}</option>
@@ -223,7 +253,7 @@
   {/snippet}
 
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="stage" onclick={click} onwheel={wheel}>
+  <div class="stage" onclick={click} onwheel={wheel} onpointerdown={() => (aim = null)}>
     {#if failed}
       <Empty title={t("cannotOpenChapter")} text={failed}>
         <button class="main" onclick={load}>{t("tryAgain")}</button>

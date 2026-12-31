@@ -10,6 +10,7 @@
   import History from "./pages/History.svelte";
   import MangaDetails from "./pages/MangaDetails.svelte";
   import MangaLibrary from "./pages/MangaLibrary.svelte";
+  import SearchAll from "./pages/SearchAll.svelte";
   import Settings from "./pages/Settings.svelte";
   import SourcePage from "./pages/SourcePage.svelte";
   import Updates from "./pages/Updates.svelte";
@@ -42,7 +43,8 @@
       {:else if route.page === "anilist"}<AniList />
       {:else if route.page === "settings"}<Settings />
       {:else if route.page === "manga-details"}{#key route.id}<MangaDetails id={route.id} />{/key}
-      {:else if route.page === "source"}{#key route.id}<SourcePage id={route.id} name={route.name} hasLatest={route.hasLatest} />{/key}
+      {:else if route.page === "search-all"}<SearchAll />
+      {:else if route.page === "source"}{#key route.id}<SourcePage id={route.id} name={route.name} hasLatest={route.hasLatest} searchFor={route.query} />{/key}
       {:else}<MangaLibrary />{/if}
     </main>
   </div>

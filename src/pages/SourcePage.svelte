@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { api, remoteImageUrl, type BrowseEntry } from "../lib/api";
   import { app, errorText } from "../lib/app.svelte";
   import { t } from "../lib/i18n.svelte";
@@ -7,10 +8,12 @@
   import Shelf from "../parts/Shelf.svelte";
   import ShelfItem from "../parts/ShelfItem.svelte";
 
-  let { id, name, hasLatest }: { id: string; name: string; hasLatest: boolean } = $props();
+  let { id, name, hasLatest, searchFor = "" }: { id: string; name: string; hasLatest: boolean; searchFor?: string } = $props();
   type Kind = "popular" | "latest" | "search";
   let kind = $state<Kind>("popular");
-  let query = $state("");
+  // Only the search to start with. The page is made anew for each source.
+  // svelte-ignore state_referenced_locally
+  let query = $state(searchFor);
   let items = $state<BrowseEntry[]>([]);
   let page = $state(0);
   let more = $state(true);
@@ -45,7 +48,7 @@
     loading = false;
     next();
   }
-  start("popular");
+  start(untrack(() => query) ? "search" : "popular");
 
   async function openManga(item: BrowseEntry) {
     try {

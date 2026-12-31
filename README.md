@@ -5,6 +5,7 @@ A desktop reader for manga and EPUB books, in English and Arabic.
 - **Books** stand on shelves with their own covers. Add EPUB files or whole folders, or drag them onto the window. Shoka keeps its own copy.
 - **Manga** is read from a folder on your computer: CBZ and ZIP files, or folders of images. Your files are never changed.
 - **Reading** remembers your place. Books have contents, bookmarks, search, and your choice of font, size and page color. Manga reads right to left, left to right or as one long strip, with one or two pages at a time.
+- **Auto scroll** goes to the next page by itself. Turn it on in Settings and choose how many seconds or minutes each page gets.
 - **AniList**, if you want it. Link your account, and the manga and light novels you add go on your list there. Your progress follows as you read.
 - **Private.** No tracking, and no account needed. Your library stays on your computer, and AniList is told about it only if you link your account.
 
@@ -13,6 +14,8 @@ A desktop reader for manga and EPUB books, in English and Arabic.
 Shoka runs on Windows 10 and 11. Download the installer from the [Releases page](https://github.com/SoraPlays1/Shoka/releases/latest) and open it.
 
 The installer isn't signed, so Windows may say it "protected your PC". Choose **More info**, then **Run anyway**, but only if you downloaded it from this project's Releases page.
+
+When there's a new version, a button appears in the sidebar. It downloads the update, checks that the file is the one published here, and restarts Shoka into it. Nothing is downloaded or installed until you press it.
 
 ## Where things are kept
 

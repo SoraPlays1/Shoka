@@ -9,6 +9,7 @@ const env = {
   SHOKA_RELEASE_REPO: "SoraPlays1/Shoka",
   // Only for testing.
   SHOKA_ANILIST_STAND_IN: undefined,
+  SHOKA_RELEASE_STAND_IN: undefined,
   // Rust leaves this computer's folders out by itself (trim-paths in Cargo.toml), but C code needs telling.
   CFLAGS: `/d1trimfile:${homedir()}\\`,
 };

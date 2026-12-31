@@ -4,6 +4,7 @@
   import { app } from "../lib/app.svelte";
   import { ask } from "../lib/ask.svelte";
   import { t } from "../lib/i18n.svelte";
+  import AutoScrollTime from "../reader/AutoScrollTime.svelte";
 
   let busy = $state(false);
   const set = (key: string, value: string | null) => app.set(key, value).catch((e) => app.fail(e));
@@ -78,6 +79,16 @@
         <option value="vertical">{t("mode_vertical")}</option>
       </select>
     </div>
+    <label class="row">
+      <span class="grow">{t("autoScroll")}<br /><span class="soft small">{t("autoScrollText")}</span></span>
+      <input type="checkbox" checked={app.autoScroll.on} onchange={(e) => app.setAutoScroll({ on: e.currentTarget.checked })} />
+    </label>
+    {#if app.autoScroll.on}
+      <div class="row">
+        <span class="grow">{t("autoScrollTime")}</span>
+        <AutoScrollTime />
+      </div>
+    {/if}
 
     <h2>{t("files")}</h2>
     <div class="row">

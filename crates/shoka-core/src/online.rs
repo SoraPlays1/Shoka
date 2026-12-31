@@ -80,8 +80,12 @@ impl Online {
         Ok(MangaRef { source_id: m.source_id, key: m.key, title: m.title })
     }
 
-    /// Fetches the latest details and chapters. Returns how many chapters are new.
+    /// Fetches the latest details, cover and chapters. Returns how many chapters are new.
     pub async fn refresh(&self, id: i64) -> Result<usize> {
+        self.fetch(id, true).await
+    }
+
+    async fn fetch(&self, id: i64, renew_cover: bool) -> Result<usize> {
         let manga = self.manga_ref(id)?;
         if manga.source_id == LOCAL {
             return Ok(0);
@@ -89,7 +93,8 @@ impl Online {
         let fetched = self.sources.fetch(&manga).await?;
         self.lib.save_details(id, &fetched.details)?;
         let new = self.lib.save_chapters(id, &fetched.chapters)?;
-        if let (Some(reference), None) = (fetched.thumbnail, self.lib.manga(id)?.cover) {
+        let wanted = renew_cover || self.lib.manga(id)?.cover.is_none();
+        if let Some(reference) = fetched.thumbnail.filter(|_| wanted) {
             // A missing cover is no reason to fail the refresh.
             match self.sources.image(&reference).await {
                 Ok(bytes) => self.lib.set_manga_cover(id, &bytes)?,
@@ -257,7 +262,7 @@ impl Online {
             .for_each_concurrent(3, |(id, title)| {
                 let (done, new, failed) = (&done, &new, &failed);
                 async move {
-                    match self.refresh(id).await {
+                    match self.fetch(id, false).await {
                         Ok(n) => new.fetch_add(n, Ordering::Relaxed),
                         Err(e) => {
                             tracing::warn!("could not check {title}: {e}");
@@ -360,6 +365,18 @@ mod tests {
         assert_eq!(online.page_count(chapter).await.unwrap(), 3);
         assert_eq!(online.page(chapter, 1).await.unwrap(), (page_png(2, [90, 90, 90]), "image/png"));
         assert_eq!(site.page_lists.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn only_refreshing_by_hand_replaces_the_cover() {
+        let (t, _, online, id) = setup(1);
+        t.lib.set_manga_cover(id, &page_png(9, [10, 200, 10])).unwrap();
+        let cover = || t.lib.cover_bytes(&t.lib.manga(id).unwrap().cover.unwrap()).unwrap();
+        let wrong = cover();
+        online.check_for_chapters().await.unwrap();
+        assert_eq!(cover(), wrong);
+        online.refresh(id).await.unwrap();
+        assert_ne!(cover(), wrong);
     }
 
     #[tokio::test]

@@ -10,8 +10,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 percent-encoding = "2.3.2"
-reqwest = { version = "0.13.6", default-features = false, features = ["rustls", "json"] }
-semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.158"
 shoka-core = { path = "../crates/shoka-core" }

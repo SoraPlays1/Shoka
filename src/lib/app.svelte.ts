@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
-import { api, type AniListStatus, type AppError, type OnlineEvent } from "./api";
-import { ask } from "./ask.svelte";
+import { api, type AniListStatus, type AppError, type NewRelease, type OnlineEvent } from "./api";
+import { ask, asking } from "./ask.svelte";
 import { i18n, t, type Key } from "./i18n.svelte";
 
 export type Route =
@@ -13,7 +13,8 @@ export type Route =
   | { page: "anilist" }
   | { page: "settings" }
   | { page: "manga-details"; id: number }
-  | { page: "source"; id: string; name: string; hasLatest: boolean }
+  | { page: "search-all" }
+  | { page: "source"; id: string; name: string; hasLatest: boolean; query?: string }
   | { page: "read-manga"; manga: number; chapter: number }
   | { page: "read-book"; id: number };
 
@@ -39,6 +40,14 @@ export interface LibraryView {
   bookSort: "title" | "author" | "added" | "read" | "series";
   /** Empty for every language. */
   sourceLang: string;
+  /** The same for searching every source at once, or null until the reader chooses. */
+  searchLang: string | null;
+}
+
+export interface AutoScroll {
+  on: boolean;
+  every: number;
+  unit: "seconds" | "minutes";
 }
 
 export interface Toast {
@@ -59,12 +68,17 @@ class AppState {
   anilist = $state<AniListStatus | null>(null);
   /** Waiting for the reader to come back from their browser. */
   linking = $state(false);
-  release = $state<{ version: string; url: string } | null>(null);
+  release = $state<NewRelease | null>(null);
+  /** How far the new version's download is, or that it only needs a restart. */
+  update = $state<{ done: number; total: number } | "ready" | null>(null);
   ready = $state(false);
 
   bookView = $state<BookView>({ layout: "pages", font: "book", size: 100, spacing: 1.6, margin: 56, colors: "app" });
   mangaView = $state<MangaView>({ mode: "rtl", double: false });
-  libraryView = $state<LibraryView>({ mangaSort: "title", bookSort: "title", sourceLang: "" });
+  libraryView = $state<LibraryView>({ mangaSort: "title", bookSort: "title", sourceLang: "", searchLang: null });
+  autoScroll = $state<AutoScroll>({ on: false, every: 15, unit: "seconds" });
+  /** Only until the reader opens something else to read. */
+  autoScrollPaused = $state(false);
 
   route = $derived(this.trail[this.trail.length - 1]);
   showAdult = $derived(this.settings.show_adult === "yes");
@@ -76,6 +90,7 @@ class AppState {
     Object.assign(this.bookView, parse(this.settings.book_view));
     Object.assign(this.mangaView, parse(this.settings.manga_view));
     Object.assign(this.libraryView, parse(this.settings.library_view));
+    Object.assign(this.autoScroll, parse(this.settings.auto_scroll));
     const trail = parse(this.settings.last_place);
     if (Array.isArray(trail) && trail.length && trail.every((r) => r && typeof r.page === "string")) this.trail = trail;
     await listen<OnlineEvent>("online", ({ payload }) => this.onOnline(payload));
@@ -138,7 +153,28 @@ class AppState {
     if (answer) await api.anilistAddAll().catch((e) => this.fail(e));
   }
 
+  /** Fetches the new version, then offers to restart into it. */
+  async getUpdate() {
+    const { version, url, installable } = this.release!;
+    try {
+      if (!installable) return await api.openLink(url);
+      if (this.update !== "ready") {
+        this.update = { done: 0, total: 1 };
+        const stop = await listen<[number, number]>("update-progress", ({ payload: [done, total] }) => (this.update = { done, total }));
+        await api.downloadUpdate().finally(stop);
+        this.update = "ready";
+        // The button stays, so there's no need to interrupt.
+        if (this.route.page.startsWith("read-") || asking.question) return;
+      }
+      if (await ask({ title: t("updateReady", { version }), text: t("updateReadyText"), yes: t("updateRestart"), no: t("notNow") })) await api.installUpdate();
+    } catch (e) {
+      this.update = null;
+      this.fail(e);
+    }
+  }
+
   go(route: Route) {
+    this.autoScrollPaused = false;
     if (TOP.includes(route.page)) this.trail = [route];
     else this.trail.push(route);
     this.rememberPlace();
@@ -171,6 +207,11 @@ class AppState {
   saveView(which: "book" | "manga" | "library") {
     const value = { book: this.bookView, manga: this.mangaView, library: this.libraryView }[which];
     api.setSetting(`${which}_view`, JSON.stringify(value)).catch((e) => this.fail(e));
+  }
+
+  setAutoScroll(change: Partial<AutoScroll>) {
+    Object.assign(this.autoScroll, change);
+    api.setSetting("auto_scroll", JSON.stringify(this.autoScroll)).catch((e) => this.fail(e));
   }
 
   private applyTheme() {

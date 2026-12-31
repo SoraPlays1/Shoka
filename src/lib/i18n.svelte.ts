@@ -45,6 +45,11 @@ class I18n {
     return this.numbers.format(n);
   }
 
+  /** "a, b and c" */
+  list(names: string[]) {
+    return new Intl.ListFormat(locale[this.lang]).format(names.map((n) => ISOLATE + n + END_ISOLATE));
+  }
+
   /** "today", "yesterday", or the date. */
   day(seconds: number) {
     const date = new Date(seconds * 1000);
