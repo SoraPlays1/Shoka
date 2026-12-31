@@ -68,6 +68,10 @@
     }
   }
 
+  $effect(() => {
+    if (count && chapter) app.reading = { manga: mangaId, line: `${chapter.name} · ${t("pageOfPages", { n: page + 1, total: count })}` };
+  });
+
   let unsaved: number | null = null;
   function save() {
     // The furthest page on screen, so a two-page spread at the end counts as finished.

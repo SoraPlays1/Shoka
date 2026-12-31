@@ -10,13 +10,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 #[derive(Default)]
-struct Site {
+pub(crate) struct Site {
     /// What is on the reader's list, by title number.
     list: Mutex<BTreeMap<i64, Value>>,
     saves: Mutex<Vec<Value>>,
     /// Answers with this instead, when set.
     trouble: Mutex<Option<(u16, &'static str)>>,
     user: Mutex<i64>,
+    /// How often something was looked up without an account.
+    pub asked_by_anyone: Mutex<usize>,
 }
 
 /// Number, title, author, format, popularity, whether it is 18+, and chapters in total.
@@ -31,9 +33,13 @@ const TITLES: &[Title] = &[
 ];
 
 impl Site {
+    pub fn break_down(&self, down: bool) {
+        *lock(&self.trouble) = down.then_some((500, "Internal Server Error"));
+    }
+
     fn media(&self, t: &Title) -> Value {
         json!({ "id": t.0, "format": t.3, "isAdult": t.5, "chapters": t.6, "volumes": null, "popularity": t.4, "synonyms": [],
-            "title": { "userPreferred": t.1, "romaji": t.1, "english": null, "native": null }, "coverImage": { "medium": null }, "startDate": { "year": 2020 },
+            "title": { "userPreferred": t.1, "romaji": t.1, "english": null, "native": null }, "coverImage": { "medium": null, "large": format!("https://covers.example/{}.jpg", t.0) }, "startDate": { "year": 2020 },
             "staff": { "edges": [{ "role": "Story", "node": { "name": { "full": t.2, "native": null } } }] }, "mediaListEntry": lock(&self.list).get(&t.0) })
     }
 
@@ -41,9 +47,14 @@ impl Site {
         if let Some((status, message)) = *lock(&self.trouble) {
             return (status, json!({ "data": null, "errors": [{ "message": message, "status": status }] }));
         }
-        assert!(head.to_lowercase().contains("authorization: bearer good.token"));
         let request: Value = serde_json::from_str(body).unwrap();
         let (query, vars) = (request["query"].as_str().unwrap(), &request["variables"]);
+        let looks_up = query.starts_with("query");
+        let account = head.to_lowercase().contains("authorization: ");
+        assert!(if account { head.to_lowercase().contains("bearer good.token") } else { looks_up });
+        if !account {
+            *lock(&self.asked_by_anyone) += 1;
+        }
         let data = if query.contains("Viewer") {
             let picture = format!("http://{}/picture", head.lines().find_map(|l| l.to_lowercase().strip_prefix("host: ").map(String::from)).unwrap());
             json!({ "Viewer": { "id": *lock(&self.user) + 7, "name": "Reader", "siteUrl": "https://anilist.co/user/Reader", "avatar": { "large": picture },
@@ -128,6 +139,13 @@ struct Setup {
     site: Arc<Site>,
     anilist: Arc<AniList>,
     vault: MemoryVault,
+}
+
+/// An AniList nobody has linked an account to.
+pub(crate) async fn unlinked(lib: Arc<Library>) -> (Arc<AniList>, Arc<Site>) {
+    let site = Arc::<Site>::default();
+    let config = Config { api: serve(site.clone()).await, pause: Duration::ZERO, ..Config::new("42") };
+    (Arc::new(AniList::new(lib, config, Box::new(MemoryVault::default()), || {})), site)
 }
 
 async fn setup() -> Setup {
@@ -413,6 +431,8 @@ async fn real_titles_are_matched() {
     for (kind, title, author, expected) in cases {
         client.turn().await;
         let found = client.search("", title, Some(kind)).await.unwrap();
-        assert_eq!(matching::best(kind, title, author, &found).map(|m| m.id), expected, "{title} by {author}");
+        let best = matching::best(kind, title, author, &found);
+        assert_eq!(best.as_ref().map(|m| m.id), expected, "{title} by {author}");
+        assert!(best.is_none_or(|m| m.cover_image.large.is_some_and(|c| c.starts_with("https://"))), "a cover Discord can show");
     }
 }

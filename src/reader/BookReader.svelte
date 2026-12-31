@@ -153,6 +153,9 @@
     for (const e of book.toc) if ((order.get(e.path) ?? Infinity) <= spine) label = e.label;
     return label;
   };
+  $effect(() => {
+    if (at) app.reading = { book: id, line: [chapterAt(at.spine), t("percentRead", { n: Math.round(at.percent * 100) })].filter(Boolean).join(" · ") };
+  });
   const matchCount = $derived(results.reduce((n, r) => n + r.matches.length, 0));
   const percent = $derived(Math.round((dragging ?? at?.percent ?? 0) * 100));
 </script>

@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { api, type AniListStatus, type AppError, type NewRelease, type OnlineEvent } from "./api";
+import { api, type AniListStatus, type AppError, type NewRelease, type OnlineEvent, type Reading } from "./api";
 import { ask, asking } from "./ask.svelte";
 import { i18n, t, type Key } from "./i18n.svelte";
 
@@ -81,6 +81,8 @@ class AppState {
   autoScrollPaused = $state(false);
   /** Also only until then. `strip` is how much wider a vertical strip is made. */
   magnifier = $state({ on: false, strip: 1 });
+  /** What is open in the reader, which sets it. Stays while going from one chapter to the next. */
+  reading = $state.raw<Reading | null>(null);
 
   route = $derived(this.trail[this.trail.length - 1]);
   showAdult = $derived(this.settings.show_adult === "yes");
@@ -178,6 +180,7 @@ class AppState {
   go(route: Route) {
     this.autoScrollPaused = false;
     this.magnifier = { on: false, strip: 1 };
+    this.reading = null;
     if (TOP.includes(route.page)) this.trail = [route];
     else this.trail.push(route);
     this.rememberPlace();
@@ -190,6 +193,7 @@ class AppState {
   }
 
   back() {
+    this.reading = null;
     if (this.trail.length > 1) this.trail.pop();
     else this.trail = [{ page: "manga" }];
     this.rememberPlace();

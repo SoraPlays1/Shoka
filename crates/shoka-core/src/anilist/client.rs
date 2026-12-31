@@ -9,7 +9,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 const MEDIA: &str = "id format isAdult chapters volumes popularity synonyms title { userPreferred romaji english native }
-    coverImage { medium } startDate { year } staff(perPage: 10, sort: RELEVANCE) { edges { role node { name { full native } } } }
+    coverImage { medium large } startDate { year } staff(perPage: 10, sort: RELEVANCE) { edges { role node { name { full native } } } }
     mediaListEntry { status progress progressVolumes }";
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -43,6 +43,7 @@ pub struct Titles {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Cover {
     pub medium: Option<String>,
+    pub large: Option<String>,
 }
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Date {
@@ -123,7 +124,7 @@ pub struct MangaStatistics {
     pub volumes_read: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Manga,
     LightNovel,
@@ -154,7 +155,7 @@ impl Client {
     async fn ask<T: DeserializeOwned>(&self, token: &str, query: &str, variables: Value) -> Result<T> {
         let body = json!({ "query": query, "variables": variables });
         let request = self.http.post(&self.api);
-        // Searching works without an account, which is how the tests check it against the real AniList.
+        // Looking things up works without an account.
         let request = if token.is_empty() { request } else { request.bearer_auth(token) };
         let answer = request.header("Accept", "application/json").json(&body).send().await?;
         let status = answer.status();

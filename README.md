@@ -8,7 +8,8 @@ A desktop reader for manga and EPUB books, in English and Arabic.
 - **The magnifier** zooms in on a panel. Click the panel, then drag to move around the page.
 - **Auto scroll** goes to the next page by itself. Turn it on in Settings and choose how many seconds or minutes each page gets.
 - **AniList**, if you want it. Link your account, and the manga and light novels you add go on your list there. Your progress follows as you read.
-- **Private.** No tracking, and no account needed. Your library stays on your computer, and AniList is told about it only if you link your account.
+- **Discord**, if you want it. Turn it on in Settings, and your profile shows what you're reading, with its cover and the chapter. Titles marked 18+ are left out.
+- **Private.** No tracking, and no account needed. Your library stays on your computer, and AniList is told about it only if you link your account or show what you're reading on Discord.
 
 ## Install
 

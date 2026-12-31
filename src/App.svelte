@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { api } from "./lib/api";
   import { app } from "./lib/app.svelte";
   import Asker from "./parts/Asker.svelte";
   import Sidebar from "./parts/Sidebar.svelte";
@@ -22,6 +23,7 @@
     app.fail(e);
   });
   const route = $derived(app.route);
+  $effect(() => void api.showReading(app.reading).catch(() => {}));
 </script>
 
 {#if !app.ready}

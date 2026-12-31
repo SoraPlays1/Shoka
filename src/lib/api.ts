@@ -169,6 +169,13 @@ export interface BrowseEntry {
   in_library: boolean;
 }
 
+/** What Discord may show. `line` says how far the reader is. */
+export interface Reading {
+  manga?: number;
+  book?: number;
+  line: string;
+}
+
 export interface AniListStatus {
   available: boolean;
   account: { id: number; name: string; url: string; picture: string | null; manga: number; chapters: number; volumes: number } | null;
@@ -273,6 +280,7 @@ export const api = {
   anilistLink: (page: { lang: string; rtl: boolean; done: string; failed: string }) => invoke<boolean>("anilist_link", { page }),
   anilistCancelLink: () => invoke<void>("anilist_cancel_link"),
   anilistUnlink: () => invoke<void>("anilist_unlink"),
+  showReading: (reading: Reading | null) => invoke<void>("show_reading", { reading }),
   anilistRefresh: () => invoke<void>("anilist_refresh"),
   anilistAddAll: () => invoke<void>("anilist_add_all"),
   anilistListing: (of: { manga: number } | { book: number }) => invoke<AniListListing | null>("anilist_listing", of),

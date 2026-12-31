@@ -4,6 +4,7 @@ use crate::App;
 use serde::Serialize;
 use shoka_core::anilist::{Candidate, Listing, SignInPage, Status};
 use shoka_core::books::{Book, BookEdit, Bookmark, ImportReport, OpenBook};
+use shoka_core::discord::Reading;
 use shoka_core::engine::{EngineStatus, Extension, Repo};
 use shoka_core::library::{Group, GroupKind, HistoryEntry};
 use shoka_core::manga::{Chapter, Download, Manga, Update};
@@ -20,7 +21,7 @@ use tauri_plugin_opener::OpenerExt;
 type S<'a> = State<'a, App>;
 
 /// Settings the interface may write directly. The rest have commands of their own because changing them does work.
-const PLAIN_SETTINGS: &[&str] = &["theme", "language", "show_adult", "last_place", "book_view", "manga_view", "library_view", "auto_scroll"];
+const PLAIN_SETTINGS: &[&str] = &["theme", "language", "show_adult", "last_place", "book_view", "manga_view", "library_view", "auto_scroll", "discord"];
 
 /// Runs slow file work away from the threads that keep the app responsive.
 async fn file_work<T: Send + 'static>(app: &App, f: impl FnOnce(Arc<Library>) -> Result<T> + Send + 'static) -> Result<T> {
@@ -319,6 +320,12 @@ async fn open_source_manga(app: S<'_>, source: String, source_name: String, key:
     app.lib.remember_manga(&source, &source_name, &key, &title)
 }
 
+/// What is open in the reader, or nothing once it is closed.
+#[tauri::command]
+async fn show_reading(app: S<'_>, reading: Option<Reading>) -> Result<()> {
+    app.discord.show(reading)
+}
+
 #[tauri::command]
 async fn anilist_status(app: S<'_>) -> Result<Status> {
     app.anilist.status()
@@ -449,6 +456,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'st
         sources,
         browse,
         open_source_manga,
+        show_reading,
         anilist_status,
         anilist_link,
         anilist_cancel_link,

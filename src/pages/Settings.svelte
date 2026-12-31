@@ -90,6 +90,11 @@
       </div>
     {/if}
 
+    <label class="row">
+      <span class="grow">{t("discord")}<br /><span class="soft small">{t("discordText")}</span></span>
+      <input type="checkbox" checked={app.settings.discord === "yes"} onchange={(e) => set("discord", e.currentTarget.checked ? "yes" : null)} />
+    </label>
+
     <h2>{t("files")}</h2>
     <div class="row">
       <div class="grow">{t("libraryFolder")}<div class="soft small oneline selectable path">{app.settings.files_dir}</div></div>

@@ -3,6 +3,7 @@
 pub mod anilist;
 pub mod books;
 pub mod comics;
+pub mod discord;
 mod download;
 pub mod engine;
 pub mod epub;

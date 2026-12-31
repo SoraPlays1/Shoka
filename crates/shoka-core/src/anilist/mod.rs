@@ -157,15 +157,35 @@ impl Reading {
     }
 }
 
+/// A manga or book, as far as finding it on AniList goes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Work {
+    kind: Kind,
+    /// Its number there, if that is already known.
+    media_id: Option<i64>,
+    pub title: String,
+    series: String,
+    author: String,
+}
+
+impl Work {
+    pub fn new(is_manga: bool, media_id: Option<i64>, title: String, series: String, author: String) -> Work {
+        Work { kind: if is_manga { Kind::Manga } else { Kind::LightNovel }, media_id, title, series, author }
+    }
+}
+
+/// What AniList tells anyone about a work.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Public {
+    pub cover: Option<String>,
+    pub adult: bool,
+}
+
 /// Something whose AniList entry is behind.
 #[derive(Debug, Clone)]
 struct Item {
     id: i64,
-    kind: Kind,
-    media_id: Option<i64>,
-    title: String,
-    series: String,
-    author: String,
+    work: Work,
     reading: Reading,
 }
 
@@ -380,7 +400,7 @@ impl AniList {
             // Either there is no sure match, or the title has since been taken off AniList.
             Ok(None) | Err(Error::NotFound) => self.lib.anilist_no_match(&item)?,
             Err(Error::AniList(problem)) => {
-                tracing::warn!("AniList refused \"{}\": {problem}", item.title);
+                tracing::warn!("AniList refused \"{}\": {problem}", item.work.title);
                 refused.insert(item.id);
             }
             Err(e) => return Err(e),
@@ -389,12 +409,12 @@ impl AniList {
     }
 
     async fn send(&self, token: &str, item: &Item) -> Result<Option<Media>> {
-        let media = match item.media_id {
+        let media = match item.work.media_id {
             Some(id) => {
                 self.client.turn().await;
                 Some(self.client.media(token, id).await?)
             }
-            None => self.find(token, item).await?,
+            None => self.find(token, &item.work).await?,
         };
         let Some(media) = media else { return Ok(None) };
         if let Some(change) = change_for(&media, &item.reading) {
@@ -404,20 +424,35 @@ impl AniList {
         Ok(Some(media))
     }
 
-    async fn find(&self, token: &str, item: &Item) -> Result<Option<Media>> {
-        let titles = match item.kind {
-            Kind::Manga => vec![item.title.clone()],
-            Kind::LightNovel if item.author.is_empty() => vec![],
-            Kind::LightNovel => matching::book_titles(&item.title, &item.series),
+    async fn find(&self, token: &str, work: &Work) -> Result<Option<Media>> {
+        let titles = match work.kind {
+            Kind::Manga => vec![work.title.clone()],
+            Kind::LightNovel if work.author.is_empty() => vec![],
+            Kind::LightNovel => matching::book_titles(&work.title, &work.series),
         };
         for title in titles {
             self.client.turn().await;
-            let found = self.client.search(token, &title, Some(item.kind)).await?;
-            if let Some(media) = matching::best(item.kind, &title, &item.author, &found) {
+            let found = self.client.search(token, &title, Some(work.kind)).await?;
+            if let Some(media) = matching::best(work.kind, &title, &work.author, &found) {
                 return Ok(Some(media));
             }
         }
         Ok(None)
+    }
+
+    /// Works without an account, and never uses the reader's.
+    pub(crate) async fn look_up(&self, work: &Work) -> Result<Public> {
+        let media = match work.media_id {
+            Some(id) => {
+                self.client.turn().await;
+                match self.client.media("", id).await {
+                    Err(Error::NotFound) => None,
+                    media => Some(media?),
+                }
+            }
+            None => self.find("", work).await?,
+        };
+        Ok(media.map(|m| Public { cover: m.cover_image.large, adult: m.is_adult == Some(true) }).unwrap_or_default())
     }
 
     pub fn listing(&self, manga: Option<i64>, book: Option<i64>) -> Result<Option<Listing>> {
@@ -559,9 +594,9 @@ impl Library {
                 let volume = if finished { index.or_else(|| volume_number(&title)).unwrap_or(0.0) } else { 0.0 };
                 Reading { started: finished || percent > 0.0, chapters: 0, volumes: volume as i64 }
             };
-            let kind = if manga.is_some() { Kind::Manga } else { Kind::LightNovel };
+            let work = Work::new(manga.is_some(), r.get(2)?, title, r.get(10)?, r.get(9)?);
             Ok(Row {
-                item: Item { id: r.get(0)?, kind, media_id: r.get(2)?, title, author: r.get(9)?, series: r.get(10)?, reading },
+                item: Item { id: r.get(0)?, work, reading },
                 new: r.get(1)?,
                 sent: Reading { started: r.get(3)?, chapters: r.get(4)?, volumes: r.get(5)? },
                 manga: manga.map(|id| Ok::<_, rusqlite::Error>((id, r.get(7)?))).transpose()?,
@@ -595,7 +630,7 @@ impl Library {
         let r = &item.reading;
         self.db().execute(
             "UPDATE anilist SET state = 'on', media_id = ?, title = ?, started = ?, chapters = ?, volumes = ? WHERE id = ? AND media_id IS ? AND state <> 'off'",
-            params![media.id, media.shown_title(), r.started, r.chapters, r.volumes, item.id, item.media_id],
+            params![media.id, media.shown_title(), r.started, r.chapters, r.volumes, item.id, item.work.media_id],
         )?;
         Ok(())
     }
@@ -603,7 +638,7 @@ impl Library {
     fn anilist_no_match(&self, item: &Item) -> Result<()> {
         self.db().execute(
             "UPDATE anilist SET state = 'unmatched', media_id = NULL, title = '' WHERE id = ? AND media_id IS ? AND state <> 'off'",
-            params![item.id, item.media_id],
+            params![item.id, item.work.media_id],
         )?;
         Ok(())
     }
@@ -659,4 +694,4 @@ impl Library {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
