@@ -152,6 +152,8 @@ export const en = {
   mode_ltr: "Left to right",
   mode_vertical: "Vertical scroll",
   twoPages: "Two pages",
+  magnifier: "Magnifier",
+  magnifierText: "Magnifier: click a panel to zoom in, then drag to move (Z)",
   autoScroll: "Auto scroll",
   autoScrollText: "Goes to the next page by itself, in manga and books. You can pause it while reading.",
   autoScrollTime: "Time on each page",

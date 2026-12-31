@@ -79,6 +79,8 @@ class AppState {
   autoScroll = $state<AutoScroll>({ on: false, every: 15, unit: "seconds" });
   /** Only until the reader opens something else to read. */
   autoScrollPaused = $state(false);
+  /** Also only until then. `strip` is how much wider a vertical strip is made. */
+  magnifier = $state({ on: false, strip: 1 });
 
   route = $derived(this.trail[this.trail.length - 1]);
   showAdult = $derived(this.settings.show_adult === "yes");
@@ -175,6 +177,7 @@ class AppState {
 
   go(route: Route) {
     this.autoScrollPaused = false;
+    this.magnifier = { on: false, strip: 1 };
     if (TOP.includes(route.page)) this.trail = [route];
     else this.trail.push(route);
     this.rememberPlace();

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { api, pageUrl, type Chapter, type Manga, type ReadingMode } from "../lib/api";
   import { app, errorText } from "../lib/app.svelte";
@@ -7,13 +7,20 @@
   import Empty from "../parts/Empty.svelte";
   import Icon from "../parts/Icon.svelte";
   import AutoScroll from "./AutoScroll.svelte";
+  import { Magnifier } from "./magnifier.svelte";
   import ReaderFrame from "./ReaderFrame.svelte";
   import { spreads } from "./spreads";
 
   let { manga: mangaId, chapter: chapterId }: { manga: number; chapter: number } = $props();
 
   let frame: ReaderFrame;
+  let stage = $state<HTMLElement>();
+  let sheet = $state<HTMLElement>();
   let strip = $state<HTMLElement>();
+  const magnifier = new Magnifier(
+    () => sheet,
+    () => strip,
+  );
   let manga = $state<Manga | null>(null);
   let chapters = $state<Chapter[]>([]);
   let count = $state(0);
@@ -53,6 +60,7 @@
       save();
       if (mode === "vertical") {
         await tick();
+        magnifier.center();
         scrollToPage(page);
       }
     } catch (e) {
@@ -91,8 +99,21 @@
   let atBottom = $state(false);
   const over = $derived(mode === "vertical" ? atBottom : ended);
   const onScreen = $derived(mode === "vertical" ? [page] : (pairs[spread] ?? []));
-  const autoReady = $derived(count > 0 && aim === null && (over ? !!nextChapter : onScreen.every((n) => loaded.has(n))));
+  // Someone who zoomed in on a page is still looking at it.
+  const closeUp = $derived(mode !== "vertical" && magnifier.scale > 1);
+  const autoReady = $derived(count > 0 && aim === null && !closeUp && (over ? !!nextChapter : onScreen.every((n) => loaded.has(n))));
   const autoTurn = () => (over ? openChapter(nextChapter) : next());
+
+  const shown = $derived(`${mode} ${ended} ${onScreen}`);
+  $effect(() => {
+    void shown;
+    untrack(() => magnifier.turned());
+  });
+  $effect(() => {
+    const watch = new ResizeObserver(() => magnifier.refit());
+    watch.observe(stage!);
+    return () => watch.disconnect();
+  });
 
   function previous() {
     if (mode === "vertical") return strip?.scrollBy({ top: -strip.clientHeight * 0.85, behavior: "smooth" });
@@ -136,6 +157,7 @@
   }
 
   function click(e: MouseEvent) {
+    if (magnifier.click(e)) return;
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const x = (e.clientX - box.left) / box.width;
     if (mode === "vertical" || (x >= 0.33 && x <= 0.67)) bars = !bars;
@@ -144,7 +166,12 @@
   }
 
   function key(e: KeyboardEvent) {
-    if (e.ctrlKey || e.altKey || e.metaKey || (e.target as Element)?.closest?.("input, select")) return;
+    if ((e.target as Element)?.closest?.("input, select")) return;
+    if (magnifier.key(e)) {
+      aim = null;
+      return e.preventDefault();
+    }
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
     aim = null;
     const forward = mode === "rtl" ? "ArrowLeft" : "ArrowRight";
     const backward = mode === "rtl" ? "ArrowRight" : "ArrowLeft";
@@ -163,6 +190,7 @@
   let turned = 0;
   function wheel(e: WheelEvent) {
     aim = null;
+    if (magnifier.wheel(e)) return;
     if (mode === "vertical" || e.timeStamp - turned < 220 || Math.abs(e.deltaY) < 8) return;
     turned = e.timeStamp;
     if (e.deltaY > 0) next();
@@ -176,6 +204,7 @@
     await api.setReadingMode(mangaId, value).catch((e) => app.fail(e));
     if (value === "vertical") {
       await tick();
+      magnifier.center();
       scrollToPage(page);
     }
   }
@@ -199,7 +228,8 @@
   const ahead = $derived(pairs.slice(spread + 1, spread + 4).flat());
 </script>
 
-<svelte:window onkeydown={key} />
+<!-- A quick hand can leave the page with its first movement. -->
+<svelte:window onkeydown={key} onpointermove={(e) => magnifier.drag(e, stage!)} />
 
 {#snippet picture(n: number)}
   {#if broken.has(n)}
@@ -242,6 +272,7 @@
 <ReaderFrame bind:this={frame} title={manga?.title ?? ""} subtitle={chapter?.name ?? ""} {bars} onback={() => app.back()}>
   {#snippet tools()}
     <AutoScroll at={`${spread} ${ended} ${moves}`} ready={autoReady} turn={autoTurn} />
+    <button class={["plain icon", app.magnifier.on && "on"]} onclick={() => magnifier.toggle()} disabled={!magnifier.usable} title={t("magnifierText")} aria-label={t("magnifier")} aria-pressed={app.magnifier.on}><Icon name="zoom" /></button>
     <select value={mode} onchange={(e) => setMode(e.currentTarget.value as ReadingMode)} aria-label={t("readingDirection")}>
       <option value="rtl">{t("mode_rtl")}</option>
       <option value="ltr">{t("mode_ltr")}</option>
@@ -253,7 +284,16 @@
   {/snippet}
 
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="stage" onclick={click} onwheel={wheel} onpointerdown={() => (aim = null)}>
+  <div
+    class={["stage", app.magnifier.on && magnifier.usable && (magnifier.scale > 1 ? "zoomed" : "aiming"), magnifier.dragging && "dragging"]}
+    bind:this={stage}
+    onclick={click}
+    onwheel={wheel}
+    onpointerdown={(e) => {
+      aim = null;
+      magnifier.press(e);
+    }}
+  >
     {#if failed}
       <Empty title={t("cannotOpenChapter")} text={failed}>
         <button class="main" onclick={load}>{t("tryAgain")}</button>
@@ -262,7 +302,7 @@
     {:else if !count}
       <div class="wait"><span class="spin"><Icon name="refresh" size={26} /></span></div>
     {:else if mode === "vertical"}
-      <div class="strip" bind:this={strip} onscroll={scrolled}>
+      <div class="strip" bind:this={strip} onscroll={scrolled} style:--zoom={app.magnifier.strip}>
         {#each { length: count } as _, n (n)}
           <div class="slot" data-page={n}>{@render picture(n)}</div>
         {/each}
@@ -271,7 +311,12 @@
     {:else if ended}
       {@render end()}
     {:else}
-      <div class="spread" dir={mode}>
+      <div
+        class={["spread", magnifier.glides && "glides"]}
+        dir={mode}
+        bind:this={sheet}
+        style:transform={magnifier.view.scale > 1 ? `translate(${magnifier.view.x}px, ${magnifier.view.y}px) scale(${magnifier.view.scale})` : undefined}
+      >
         {#each pairs[spread] ?? [] as n (n)}{@render picture(n)}{/each}
       </div>
       <div class="ahead" aria-hidden="true">
@@ -297,7 +342,24 @@
     color: #e8eeeb;
     --soft: #9aaba6;
   }
+  .on {
+    background: var(--hover);
+    color: var(--accent);
+  }
+  .aiming {
+    cursor: zoom-in;
+  }
+  .zoomed {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .dragging {
+    cursor: grabbing;
+  }
   .spread {
+    position: relative;
+    transform-origin: 0 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -312,6 +374,11 @@
   .spread img:not(:only-child) {
     max-width: 50%;
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .glides {
+      transition: transform 0.18s ease-out;
+    }
+  }
   .ahead {
     position: absolute;
     width: 0;
@@ -321,10 +388,10 @@
   .strip {
     position: relative;
     height: 100%;
-    overflow-y: auto;
+    overflow: auto;
   }
   .slot {
-    max-width: 860px;
+    width: calc(min(100%, 860px) * var(--zoom));
     min-height: 240px;
     margin: 0 auto;
   }
@@ -352,6 +419,8 @@
     text-align: center;
   }
   .strip .end {
+    position: sticky;
+    inset-inline-start: 0;
     height: 70vh;
   }
   .end button:not(.main),

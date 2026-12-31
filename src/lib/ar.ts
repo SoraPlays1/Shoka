@@ -146,6 +146,8 @@ export const ar: Record<Key, Message> = {
   mode_ltr: "من اليسار إلى اليمين",
   mode_vertical: "تمرير عمودي",
   twoPages: "صفحتان",
+  magnifier: "المكبّر",
+  magnifierText: "المكبّر: انقر على جزء من الصفحة لتكبيره، ثم اسحب للتحريك (Z)",
   page: "الصفحة",
   autoScroll: "التمرير التلقائي",
   autoScrollText: "ينتقل إلى الصفحة التالية من تلقاء نفسه في المانجا والكتب. يمكنك إيقافه مؤقتًا أثناء القراءة.",
