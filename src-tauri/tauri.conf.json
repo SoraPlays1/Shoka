@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Shoka",
+  "identifier": "dev.shoka.reader",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "Shoka", "width": 1240, "height": 820, "minWidth": 760, "minHeight": 520 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' http://shoka.localhost shoka:; img-src 'self' http://shoka.localhost shoka: data: blob:; font-src 'self' http://shoka.localhost shoka: data:; media-src 'self' http://shoka.localhost shoka:; connect-src 'self' ipc: http://ipc.localhost http://shoka.localhost shoka:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "category": "Entertainment",
+    "shortDescription": "A reader for manga and ebooks",
+    "windows": { "nsis": { "installMode": "currentUser", "languages": ["English", "Arabic"], "displayLanguageSelector": false } }
+  }
+}

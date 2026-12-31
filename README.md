@@ -1,0 +1,41 @@
+# Shoka
+
+A desktop reader for manga and EPUB books, in English and Arabic.
+
+- **Books** stand on shelves with their own covers. Add EPUB files or whole folders, or drag them onto the window. Shoka keeps its own copy.
+- **Manga** is read from a folder on your computer: CBZ and ZIP files, or folders of images. Your files are never changed.
+- **Reading** remembers your place. Books have contents, bookmarks, search, and your choice of font, size and page color. Manga reads right to left, left to right or as one long strip, with one or two pages at a time.
+- **Private.** No accounts and no tracking. Your library stays on your computer.
+
+## Install
+
+Shoka runs on Windows 10 and 11. Download the installer from the [Releases page](https://github.com/SoraPlays1/Shoka/releases/latest) and open it.
+
+The installer isn't signed, so Windows may say it "protected your PC". Choose **More info**, then **Run anyway**, but only if you downloaded it from this project's Releases page.
+
+## Where things are kept
+
+Books are in `Shoka Library` in your user folder. You can move it in Settings. If you remove a book, its copy goes to the Recycle Bin.
+
+## Build it yourself
+
+You need [Rust](https://rustup.rs), [Node.js](https://nodejs.org) and [Tauri's requirements for Windows](https://tauri.app/start/prerequisites/).
+
+```
+npm install
+npx tauri dev
+```
+
+`npx tauri build` makes the installer. To try things without touching your own library, set `SHOKA_DATA_DIR` to an empty folder first.
+
+Tests:
+
+```
+cargo test -p shoka-core
+npm test
+npm run check
+```
+
+## License
+
+[Apache 2.0](LICENSE)

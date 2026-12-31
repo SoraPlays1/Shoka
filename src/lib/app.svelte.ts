@@ -1,0 +1,182 @@
+import { listen } from "@tauri-apps/api/event";
+import { api, type AppError, type OnlineEvent } from "./api";
+import { i18n, t, type Key } from "./i18n.svelte";
+
+export type Route =
+  | { page: "manga" }
+  | { page: "books" }
+  | { page: "browse"; tab?: "sources" | "extensions" }
+  | { page: "updates" }
+  | { page: "history" }
+  | { page: "downloads" }
+  | { page: "settings" }
+  | { page: "manga-details"; id: number }
+  | { page: "source"; id: string; name: string; hasLatest: boolean }
+  | { page: "read-manga"; manga: number; chapter: number }
+  | { page: "read-book"; id: number };
+
+/** Sidebar sections. Going to one starts a new trail for the back button. */
+const TOP = ["manga", "books", "browse", "updates", "history", "downloads", "settings"];
+
+export interface BookView {
+  layout: "pages" | "scroll";
+  font: "book" | "serif" | "sans";
+  size: number;
+  spacing: number;
+  margin: number;
+  colors: "app" | "white" | "sepia" | "black";
+}
+
+export interface MangaView {
+  mode: "rtl" | "ltr" | "vertical";
+  double: boolean;
+}
+
+export interface LibraryView {
+  mangaSort: "title" | "added" | "read" | "unread";
+  bookSort: "title" | "author" | "added" | "read" | "series";
+  /** Empty for every language. */
+  sourceLang: string;
+}
+
+export interface Toast {
+  id: number;
+  text: string;
+  bad: boolean;
+}
+
+class AppState {
+  settings = $state<Record<string, string>>({});
+  trail = $state<Route[]>([{ page: "manga" }]);
+  toasts = $state<Toast[]>([]);
+  checking = $state<{ done: number; total: number } | null>(null);
+  /** Goes up whenever downloads move, so pages showing them can reload. */
+  downloadsTick = $state(0);
+  /** Goes up whenever the library changes in the background. */
+  libraryTick = $state(0);
+  release = $state<{ version: string; url: string } | null>(null);
+  ready = $state(false);
+
+  bookView = $state<BookView>({ layout: "pages", font: "book", size: 100, spacing: 1.6, margin: 56, colors: "app" });
+  mangaView = $state<MangaView>({ mode: "rtl", double: false });
+  libraryView = $state<LibraryView>({ mangaSort: "title", bookSort: "title", sourceLang: "" });
+
+  route = $derived(this.trail[this.trail.length - 1]);
+  showAdult = $derived(this.settings.show_adult === "yes");
+
+  async start() {
+    this.settings = await api.settings();
+    i18n.use(this.settings.language === "ar" ? "ar" : "en");
+    this.applyTheme();
+    Object.assign(this.bookView, parse(this.settings.book_view));
+    Object.assign(this.mangaView, parse(this.settings.manga_view));
+    Object.assign(this.libraryView, parse(this.settings.library_view));
+    const trail = parse(this.settings.last_place);
+    if (Array.isArray(trail) && trail.length && trail.every((r) => r && typeof r.page === "string")) this.trail = trail;
+    await listen<OnlineEvent>("online", ({ payload }) => this.onOnline(payload));
+    this.ready = true;
+
+    if (this.settings.local_manga_dir) {
+      api
+        .scanLocalManga()
+        .then(() => this.libraryTick++)
+        .catch(() => this.say(t("localFolderMissing"), true));
+    }
+    api.checkForChapters(true).catch(() => {});
+    api.newRelease().then((r) => (this.release = r)).catch(() => {});
+  }
+
+  private onOnline(e: OnlineEvent) {
+    if (e.type === "downloads") {
+      this.downloadsTick++;
+    } else if (e.type === "checking") {
+      this.checking = { done: e.done, total: e.total };
+    } else {
+      this.checking = null;
+      this.libraryTick++;
+      if (e.new_chapters) this.say(t("foundChapters", { n: e.new_chapters }));
+      if (e.failed) this.say(t("checkFailed", { n: e.failed }), true);
+    }
+  }
+
+  go(route: Route) {
+    if (TOP.includes(route.page)) this.trail = [route];
+    else this.trail.push(route);
+    this.rememberPlace();
+  }
+
+  /** Swaps the current page, as when moving on to the next chapter. */
+  replace(route: Route) {
+    this.trail[this.trail.length - 1] = route;
+    this.rememberPlace();
+  }
+
+  back() {
+    if (this.trail.length > 1) this.trail.pop();
+    else this.trail = [{ page: "manga" }];
+    this.rememberPlace();
+  }
+
+  private rememberPlace() {
+    api.setSetting("last_place", JSON.stringify(this.trail)).catch(() => {});
+  }
+
+  async set(key: string, value: string | null) {
+    if (value === null) delete this.settings[key];
+    else this.settings[key] = value;
+    if (key === "language") i18n.use(value === "ar" ? "ar" : "en");
+    if (key === "theme") this.applyTheme();
+    await api.setSetting(key, value);
+  }
+
+  saveView(which: "book" | "manga" | "library") {
+    const value = { book: this.bookView, manga: this.mangaView, library: this.libraryView }[which];
+    api.setSetting(`${which}_view`, JSON.stringify(value)).catch((e) => this.fail(e));
+  }
+
+  private applyTheme() {
+    const theme = this.settings.theme;
+    if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+  }
+
+  say(text: string, bad = false) {
+    const id = Date.now() + Math.random();
+    this.toasts.push({ id, text, bad });
+    setTimeout(() => this.dismiss(id), bad ? 9000 : 4500);
+  }
+
+  dismiss(id: number) {
+    this.toasts = this.toasts.filter((x) => x.id !== id);
+  }
+
+  fail(error: unknown) {
+    this.say(errorText(error), true);
+  }
+}
+
+export function errorCode(error: unknown): string {
+  return (error as AppError)?.code ?? "other";
+}
+
+export function codeText(code: string): string {
+  const key = `error_${code}`;
+  return i18n.has(key) ? t(key as Key) : t("error_other");
+}
+
+export function errorText(error: unknown): string {
+  const code = errorCode(error);
+  // What a source or the engine said is often the only clue, so pass it on.
+  const detail = (error as AppError)?.detail?.split(": ").slice(1).join(": ");
+  return ["source", "engine_start"].includes(code) && detail ? `${codeText(code)} (${detail})` : codeText(code);
+}
+
+function parse(json: string | undefined) {
+  try {
+    return json ? JSON.parse(json) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const app = new AppState();

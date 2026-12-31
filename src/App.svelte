@@ -1,0 +1,67 @@
+<script lang="ts">
+  import { app } from "./lib/app.svelte";
+  import Asker from "./parts/Asker.svelte";
+  import Sidebar from "./parts/Sidebar.svelte";
+  import Toasts from "./parts/Toasts.svelte";
+  import Books from "./pages/Books.svelte";
+  import Browse from "./pages/Browse.svelte";
+  import Downloads from "./pages/Downloads.svelte";
+  import History from "./pages/History.svelte";
+  import MangaDetails from "./pages/MangaDetails.svelte";
+  import MangaLibrary from "./pages/MangaLibrary.svelte";
+  import Settings from "./pages/Settings.svelte";
+  import SourcePage from "./pages/SourcePage.svelte";
+  import Updates from "./pages/Updates.svelte";
+  import BookReader from "./reader/BookReader.svelte";
+  import MangaReader from "./reader/MangaReader.svelte";
+
+  app.start().catch((e) => {
+    app.ready = true;
+    app.fail(e);
+  });
+  const route = $derived(app.route);
+</script>
+
+{#if !app.ready}
+  <div></div>
+{:else if route.page === "read-book"}
+  {#key route.id}<BookReader id={route.id} />{/key}
+{:else if route.page === "read-manga"}
+  {#key route.chapter}<MangaReader manga={route.manga} chapter={route.chapter} />{/key}
+{:else}
+  <div class="shell">
+    <Sidebar />
+    <main>
+      {#if route.page === "manga"}<MangaLibrary />
+      {:else if route.page === "books"}<Books />
+      {:else if route.page === "browse"}<Browse tab={route.tab} />
+      {:else if route.page === "updates"}<Updates />
+      {:else if route.page === "history"}<History />
+      {:else if route.page === "downloads"}<Downloads />
+      {:else if route.page === "settings"}<Settings />
+      {:else if route.page === "manga-details"}{#key route.id}<MangaDetails id={route.id} />{/key}
+      {:else if route.page === "source"}{#key route.id}<SourcePage id={route.id} name={route.name} hasLatest={route.hasLatest} />{/key}
+      {:else}<MangaLibrary />{/if}
+    </main>
+  </div>
+{/if}
+<Toasts />
+<Asker />
+
+<style>
+  .shell {
+    display: grid;
+    grid-template-columns: 196px 1fr;
+    height: 100%;
+  }
+  main {
+    min-width: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+  @media (max-width: 900px) {
+    .shell {
+      grid-template-columns: 60px 1fr;
+    }
+  }
+</style>

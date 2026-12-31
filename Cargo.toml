@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/shoka-core", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+# Image decoding and hashing are painfully slow unoptimised, so build dependencies optimised even in debug.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = true
+trim-paths = "all"

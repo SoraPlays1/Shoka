@@ -1,0 +1,306 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f6f5;
+  --panel: #ffffff;
+  --side: #e7ecea;
+  --ink: #17211f;
+  --soft: #586662;
+  --line: #d3dbd8;
+  --hover: #17211f0f;
+  --accent: #b83d27;
+  --accent-ink: #ffffff;
+  --plank: #a9b7b2;
+  --shade: 0 1px 2px #0d1c1826, 0 6px 14px -6px #0d1c1859;
+  --bad: #a52a17;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Arabic", sans-serif;
+  --radius: 6px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121918;
+    --panel: #1b2523;
+    --side: #0d1312;
+    --ink: #e8eeeb;
+    --soft: #9aaba6;
+    --line: #2b3835;
+    --hover: #e8eeeb12;
+    --accent: #f0775d;
+    --accent-ink: #1c0c08;
+    --plank: #3f524d;
+    --shade: 0 1px 2px #0009, 0 8px 18px -6px #000c;
+    --bad: #ff9c88;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121918;
+  --panel: #1b2523;
+  --side: #0d1312;
+  --ink: #e8eeeb;
+  --soft: #9aaba6;
+  --line: #2b3835;
+  --hover: #e8eeeb12;
+  --accent: #f0775d;
+  --accent-ink: #1c0c08;
+  --plank: #3f524d;
+  --shade: 0 1px 2px #0009, 0 8px 18px -6px #000c;
+  --bad: #ff9c88;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.5 var(--font);
+  overflow: hidden;
+  user-select: none;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--panel), var(--ink) 7%);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+button.main:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent), var(--ink) 14%);
+}
+
+button.plain {
+  border-color: transparent;
+  background: transparent;
+}
+
+button.plain:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+button.icon {
+  width: 34px;
+  padding: 0;
+  flex: none;
+}
+
+button.bad {
+  color: var(--bad);
+}
+
+input:not([type="checkbox"], [type="radio"], [type="range"]),
+select,
+textarea {
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  user-select: text;
+}
+
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"] {
+  accent-color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Icons that point somewhere have to point the other way in Arabic. */
+[dir="rtl"] svg.flips {
+  transform: scaleX(-1);
+}
+
+.page {
+  height: 100%;
+  overflow-y: auto;
+  padding: 26px 32px 48px;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.bar h1 {
+  margin-inline-end: auto;
+}
+
+.soft {
+  color: var(--soft);
+}
+
+.small {
+  font-size: 12.5px;
+}
+
+.badtext {
+  color: var(--bad);
+}
+
+.selectable {
+  user-select: text;
+}
+
+.oneline {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Lists used by updates, history, downloads, extensions and settings. */
+.rows {
+  display: flex;
+  flex-direction: column;
+  max-width: 860px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 58px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.row > .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.row.link {
+  cursor: pointer;
+}
+
+.row.link:hover {
+  background: var(--hover);
+}
+
+.meter {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.meter > i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spin {
+    animation: spin 1s linear infinite;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background: var(--plank) content-box;
+}
+
+button.tab.on {
+  position: relative;
+  font-weight: 600;
+}
+button.tab.on::after {
+  position: absolute;
+  inset: auto 14px 1px;
+  height: 2px;
+  background: var(--accent);
+  content: "";
+}
+
+/* A title in another script keeps its own reading direction but stays on the same side as its neighbours. */
+.oneline[dir="auto"],
+h1[dir="auto"],
+h2[dir="auto"] {
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+}
+h2.day {
+  margin: 18px 0 4px;
+}
+h2.day::first-letter {
+  text-transform: uppercase;
+}
