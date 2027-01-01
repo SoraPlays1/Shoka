@@ -3,9 +3,11 @@
 use crate::App;
 use serde::Serialize;
 use shoka_core::anilist::{Candidate, Listing, SignInPage, Status};
-use shoka_core::books::{Book, BookEdit, Bookmark, ImportReport, OpenBook};
+use shoka_core::books::{Bookmark, OpenBook};
+use shoka_core::comics::OpenComic;
 use shoka_core::discord::Reading;
 use shoka_core::engine::{EngineStatus, Extension, Repo};
+use shoka_core::files::{FileEdit, FileKind, ImportReport, LibraryFile};
 use shoka_core::library::{Group, GroupKind, HistoryEntry};
 use shoka_core::manga::{Chapter, Download, Manga, Update};
 use shoka_core::online::{BrowseResult, Verdict};
@@ -33,6 +35,7 @@ async fn file_work<T: Send + 'static>(app: &App, f: impl FnOnce(Arc<Library>) ->
 fn kind(name: &str) -> Result<GroupKind> {
     match name {
         "shelf" => Ok(GroupKind::Shelf),
+        "comic_shelf" => Ok(GroupKind::ComicShelf),
         "category" => Ok(GroupKind::Category),
         _ => Err(Error::NotFound),
     }
@@ -62,7 +65,7 @@ async fn set_setting(app: S<'_>, key: String, value: Option<String>) -> Result<(
     app.lib.set_setting(&key, value.as_deref())
 }
 
-/// Moves books and downloads into a "Shoka Library" folder inside the chosen one. Returns where they are now.
+/// Moves books, comics and downloads into a "Shoka Library" folder inside the chosen one. Returns where they are now.
 #[tauri::command]
 async fn move_files_dir(app: S<'_>, parent: PathBuf) -> Result<String> {
     app.books.close();
@@ -134,30 +137,50 @@ async fn delete_history(app: S<'_>, id: Option<i64>) -> Result<()> {
 }
 
 #[tauri::command]
-async fn books(app: S<'_>) -> Result<Vec<Book>> {
-    app.lib.books()
+async fn files(app: S<'_>, of: FileKind) -> Result<Vec<LibraryFile>> {
+    app.lib.files(of)
+}
+/// How many bytes adding these would copy.
+#[tauri::command]
+async fn files_size(app: S<'_>, of: FileKind, paths: Vec<PathBuf>) -> Result<u64> {
+    file_work(&app, move |lib| Ok(lib.files_size(of, &paths))).await
 }
 #[tauri::command]
-async fn add_books(app: S<'_>, paths: Vec<PathBuf>) -> Result<ImportReport> {
-    let report = file_work(&app, move |lib| Ok(lib.add_books(&paths))).await;
+async fn add_files(app: S<'_>, handle: AppHandle, of: FileKind, paths: Vec<PathBuf>) -> Result<ImportReport> {
+    let progress = move |done, total| drop(handle.emit("adding", [done, total]));
+    let report = file_work(&app, move |lib| Ok(lib.add_files(of, &paths, progress))).await;
     app.anilist.wake();
     report
 }
 #[tauri::command]
-async fn edit_book(app: S<'_>, id: i64, edit: BookEdit) -> Result<()> {
-    app.lib.edit_book(id, &edit)?;
+async fn edit_file(app: S<'_>, of: FileKind, id: i64, edit: FileEdit) -> Result<()> {
+    app.lib.edit_file(of, id, &edit)?;
     app.anilist.wake();
     Ok(())
 }
 #[tauri::command]
-async fn set_book_cover(app: S<'_>, id: i64, image: Option<PathBuf>) -> Result<()> {
-    file_work(&app, move |lib| lib.set_book_cover(id, image.as_deref())).await
+async fn set_file_cover(app: S<'_>, of: FileKind, id: i64, image: Option<PathBuf>) -> Result<()> {
+    file_work(&app, move |lib| lib.set_file_cover(of, id, image.as_deref())).await
 }
 #[tauri::command]
-async fn remove_book(app: S<'_>, id: i64) -> Result<()> {
+async fn remove_file(app: S<'_>, of: FileKind, id: i64) -> Result<()> {
     app.books.close();
-    file_work(&app, move |lib| lib.remove_book(id)).await
+    file_work(&app, move |lib| lib.remove_file(of, id)).await
 }
+
+#[tauri::command]
+async fn open_comic(app: S<'_>, id: i64) -> Result<OpenComic> {
+    file_work(&app, move |lib| lib.open_comic(id)).await
+}
+#[tauri::command]
+async fn save_comic_progress(app: S<'_>, id: i64, page: i64, page_count: i64) -> Result<()> {
+    app.lib.save_comic_progress(id, page, page_count)
+}
+#[tauri::command]
+async fn set_comic_mode(app: S<'_>, id: i64, mode: Option<String>) -> Result<()> {
+    app.lib.set_comic_mode(id, mode.as_deref())
+}
+
 #[tauri::command]
 async fn open_book(app: S<'_>, id: i64) -> Result<OpenBook> {
     let books = app.books.clone();
@@ -436,11 +459,15 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'st
         set_groups,
         history,
         delete_history,
-        books,
-        add_books,
-        edit_book,
-        set_book_cover,
-        remove_book,
+        files,
+        files_size,
+        add_files,
+        edit_file,
+        set_file_cover,
+        remove_file,
+        open_comic,
+        save_comic_progress,
+        set_comic_mode,
         open_book,
         close_book,
         save_book_progress,

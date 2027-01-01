@@ -4,7 +4,7 @@
 //! which is why covers come from AniList and not from the library.
 
 use crate::adult::{is_adult_tag, is_adult_title};
-use crate::anilist::{AniList, Public, Work};
+use crate::anilist::{AniList, Kind, Public, Work};
 use crate::error::{Error, Result};
 use crate::library::Library;
 use serde::Deserialize;
@@ -52,14 +52,22 @@ impl Config {
 }
 
 /// What is open in the reader.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Reading {
     #[serde(default)]
     pub manga: Option<i64>,
     #[serde(default)]
     pub book: Option<i64>,
+    #[serde(default)]
+    pub comic: Option<i64>,
     /// How far they are, in the reader's language.
     pub line: String,
+}
+
+impl Reading {
+    fn is_same_work(&self, other: &Reading) -> bool {
+        (self.manga, self.book, self.comic) == (other.manga, other.book, other.comic)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -86,7 +94,7 @@ impl Discord {
         let on = !self.config.client_id.is_empty() && self.lib.setting(SETTING)?.as_deref() == Some("yes");
         self.shown.send_if_modified(|shown| {
             let new = reading.filter(|_| on).map(|reading| {
-                let same = shown.as_ref().filter(|s| (s.reading.manga, s.reading.book) == (reading.manga, reading.book));
+                let same = shown.as_ref().filter(|s| s.reading.is_same_work(&reading));
                 Shown { since: same.map_or_else(now, |s| s.since), reading }
             });
             let changed = *shown != new;
@@ -197,7 +205,7 @@ impl Discord {
 
     /// What Discord is told, which is nothing for 18+ titles.
     async fn activity(&self, shown: &Shown, known: &mut HashMap<Work, Public>) -> Result<Value> {
-        let (work, adult) = self.lib.work(shown.reading.manga, shown.reading.book)?;
+        let (work, adult) = self.lib.work(&shown.reading)?;
         if adult {
             return Ok(Value::Null);
         }
@@ -227,21 +235,28 @@ impl Discord {
 }
 
 impl Library {
-    /// What to look for on AniList, and whether the title or genres already say that it is 18+.
-    fn work(&self, manga: Option<i64>, book: Option<i64>) -> Result<(Work, bool)> {
+    /// What to look for on AniList, and whether it's already known to be 18+. A comic goes by its series, as a manga does.
+    fn work(&self, reading: &Reading) -> Result<(Work, bool)> {
         let db = self.db();
         let mut q = db.prepare_cached(
-            "SELECT m.title, m.author, '', a.media_id, m.genres FROM manga m LEFT JOIN anilist a ON a.manga_id = m.id WHERE m.id = ?1
+            "SELECT m.title, m.author, '', a.media_id, m.genres, 0 FROM manga m LEFT JOIN anilist a ON a.manga_id = m.id WHERE m.id = ?1
              UNION ALL
-             SELECT b.title, b.author, b.series, a.media_id, '[]' FROM book b LEFT JOIN anilist a ON a.book_id = b.id WHERE b.id = ?2",
+             SELECT b.title, b.author, b.series, a.media_id, '[]', 0 FROM book b LEFT JOIN anilist a ON a.book_id = b.id WHERE b.id = ?2
+             UNION ALL
+             SELECT CASE WHEN c.series <> '' THEN c.series ELSE c.title END, c.author, '', NULL, '[]', c.adult FROM comic c WHERE c.id = ?3",
         )?;
-        let row = q.query_row([manga, book], |r| {
-            let work = Work::new(manga.is_some(), r.get(3)?, r.get(0)?, r.get(2)?, r.get(1)?);
-            Ok((work, r.get::<_, String>(4)?))
+        let kind = match reading {
+            Reading { manga: Some(_), .. } => Kind::Manga,
+            Reading { comic: Some(_), .. } => Kind::Comic,
+            _ => Kind::LightNovel,
+        };
+        let row = q.query_row([reading.manga, reading.book, reading.comic], |r| {
+            let work = Work::new(kind, r.get(3)?, r.get(0)?, r.get(2)?, r.get(1)?);
+            Ok((work, r.get::<_, String>(4)?, r.get::<_, bool>(5)?))
         });
-        let (work, genres) = row.map_err(|e| if e == rusqlite::Error::QueryReturnedNoRows { Error::NotFound } else { e.into() })?;
+        let (work, genres, adult) = row.map_err(|e| if e == rusqlite::Error::QueryReturnedNoRows { Error::NotFound } else { e.into() })?;
         let genres: Vec<String> = serde_json::from_str(&genres).unwrap_or_default();
-        let adult = is_adult_title(&work.title) || genres.iter().any(|g| is_adult_tag(g));
+        let adult = adult || is_adult_title(&work.title) || genres.iter().any(|g| is_adult_tag(g));
         Ok((work, adult))
     }
 }

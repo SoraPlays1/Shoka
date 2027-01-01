@@ -58,6 +58,12 @@ async fn serve(app: &App, path: &str) -> Result<Reply> {
             let (body, mime) = app.online.page(number(chapter)?, number(index)? as usize).await?;
             Ok(Reply { body, mime: mime.to_string(), cache: "no-cache" })
         }
+        "comic" => {
+            let (id, index) = rest.split_once('/').ok_or(Error::NotFound)?;
+            let (id, index, lib) = (number(id)?, number(index)? as usize, app.lib.clone());
+            let (body, mime) = tauri::async_runtime::spawn_blocking(move || lib.comic_page(id, index)).await.map_err(|e| Error::Other(e.to_string()))??;
+            Ok(Reply { body, mime: mime.to_string(), cache: "no-cache" })
+        }
         "book" => {
             let (id, file) = rest.split_once('/').ok_or(Error::NotFound)?;
             let (id, file) = (number(id)?, decode(file));

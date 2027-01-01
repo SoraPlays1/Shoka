@@ -61,8 +61,12 @@ pub fn is_volume(name: &str) -> bool {
 }
 
 /// The text before a word like "vol", if that is how `before` ends.
-fn volume_marker(before: &str) -> Option<&str> {
-    ["volume", "vol", "v", "المجلد", "مجلد"].iter().find_map(|w| before.strip_suffix(w)).filter(|rest| !rest.ends_with(char::is_alphanumeric))
+pub fn volume_marker(before: &str) -> Option<&str> {
+    let without = |word: &str| {
+        let (rest, end) = before.split_at_checked(before.len().checked_sub(word.len())?)?;
+        end.eq_ignore_ascii_case(word).then_some(rest)
+    };
+    ["volume", "vol", "v", "المجلد", "مجلد"].into_iter().find_map(without).filter(|rest| !rest.ends_with(char::is_alphanumeric))
 }
 
 /// A book's title without its volume number or anything in brackets: "Series, Vol. 3 (light novel)" becomes "series".
@@ -101,6 +105,21 @@ fn numbers(name: &str) -> Vec<(f64, String)> {
         }
     }
     found
+}
+
+/// Every run of digits in a text, with what comes before and after it.
+pub fn digit_runs(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let start = from + text[from..].find(|c: char| c.is_ascii_digit())?;
+        let end = text[start..].find(|c: char| !c.is_ascii_digit()).map_or(text.len(), |n| start + n);
+        from = end;
+        Some((&text[..start], &text[start..end], &text[end..]))
+    })
+}
+
+pub fn has_extension(path: &Path, any_of: &[&str]) -> bool {
+    path.extension().is_some_and(|e| any_of.iter().any(|ext| e.eq_ignore_ascii_case(ext)))
 }
 
 /// Turns any title into a name that is safe for a file or folder on Windows, macOS and Linux.

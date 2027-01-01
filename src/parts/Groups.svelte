@@ -7,7 +7,9 @@
   import Icon from "./Icon.svelte";
 
   let { of, groups, total, selected = $bindable(), onchange }: { of: GroupKind; groups: Group[]; total: number; selected: number | null; onchange: () => void } = $props();
-  const shelf = $derived(of === "shelf");
+  const shelf = $derived(of !== "category");
+
+  const texts = { shelf: "deleteShelfText", comic_shelf: "deleteComicShelfText", category: "deleteCategoryText" } as const;
 
   async function run(work: () => Promise<unknown>) {
     try {
@@ -26,7 +28,7 @@
     if (answer) run(() => api.renameGroup(of, g.id, answer.text));
   }
   async function remove(g: Group) {
-    const answer = await ask({ title: t("deleteNamed", { name: g.name }), text: t(shelf ? "deleteShelfText" : "deleteCategoryText"), yes: t("delete"), danger: true });
+    const answer = await ask({ title: t("deleteNamed", { name: g.name }), text: t(texts[of]), yes: t("delete"), danger: true });
     if (answer) {
       selected = null;
       run(() => api.deleteGroup(of, g.id));

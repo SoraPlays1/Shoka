@@ -9,6 +9,14 @@ pub enum Error {
     BadEpub(String),
     #[error("this file could not be read as an archive: {0}")]
     BadArchive(String),
+    #[error("this is a RAR archive, not a CBZ file")]
+    Rar,
+    #[error("there are no pages in this file")]
+    NoPages,
+    #[error("this is a comic, not a book")]
+    IsComic,
+    #[error("this is a book, not a comic")]
+    IsBook,
     #[error("a name is required")]
     EmptyName,
     #[error("that name is already used")]
@@ -54,6 +62,10 @@ impl Error {
             Error::CopyProtected => "copy_protected",
             Error::BadEpub(_) => "bad_epub",
             Error::BadArchive(_) => "bad_archive",
+            Error::Rar => "rar",
+            Error::NoPages => "no_pages",
+            Error::IsComic => "is_comic",
+            Error::IsBook => "is_book",
             Error::EmptyName => "empty_name",
             Error::NameTaken => "name_taken",
             Error::EngineMissing => "engine_missing",

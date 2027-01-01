@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::anilist::tests::{unlinked, Site};
+use crate::files::FileKind;
 use crate::library::testing::{library, TestLibrary};
 use crate::manga::MangaDetails;
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
@@ -52,7 +53,7 @@ impl Setup {
         id
     }
     fn read(&self, manga: i64, line: &str) {
-        self.discord.show(Some(Reading { manga: Some(manga), book: None, line: line.into() })).unwrap();
+        self.discord.show(Some(Reading { manga: Some(manga), line: line.into(), ..Default::default() })).unwrap();
     }
 }
 
@@ -171,6 +172,30 @@ async fn finds_discord_again() {
     assert_eq!(heard.activity().await["details"], "Frieren");
     heard.say(CLOSE, json!({ "code": 4000, "message": "Invalid Client ID" })).await;
     heard.hears_the_end().await;
+}
+
+#[tokio::test]
+async fn shows_comics_by_their_series() {
+    let s = setup("comics").await;
+    let pipe = s.start_discord();
+    let add = |name: &str, info: &str| {
+        let path = s.t.dir.path().join(name);
+        crate::samples::write_comic(&path, 2, [90, 90, 90], info);
+        s.t.lib.add_files(FileKind::Comic, &[path], |_, _| {}).added[0]
+    };
+    let read = |comic: i64| s.discord.show(Some(Reading { comic: Some(comic), line: "Page 1 of 2".into(), ..Default::default() })).unwrap();
+    read(add("Moon Harbour 01 (2016).cbz", ""));
+    let mut heard = s.accept(pipe).await;
+    let activity = heard.activity().await;
+    assert_eq!((&activity["details"], &activity["state"]), (&json!("Moon Harbour"), &json!("Page 1 of 2")));
+    assert_eq!(activity["assets"], json!({ "large_image": ICON, "large_text": "Moon Harbour" }));
+    // What a comic says about itself is enough to keep it out, and so is AniList.
+    let asked = *s.site.asked_by_anyone.lock().unwrap();
+    read(add("Plain Name.cbz", "<ComicInfo><AgeRating>Adults Only 18+</AgeRating></ComicInfo>"));
+    assert_eq!(heard.activity().await, Value::Null);
+    assert_eq!(*s.site.asked_by_anyone.lock().unwrap(), asked);
+    read(add("Night Things v01.cbz", "<ComicInfo/>"));
+    assert_eq!(heard.activity().await, Value::Null);
 }
 
 #[test]

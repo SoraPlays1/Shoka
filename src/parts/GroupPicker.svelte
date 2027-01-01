@@ -1,4 +1,4 @@
-<!-- Tick boxes for the shelves a book is on, or the categories a manga is in. -->
+<!-- Tick boxes for the shelves a book or comic is on, or the categories a manga is in. -->
 <script lang="ts">
   import { api, type Group, type GroupKind } from "../lib/api";
   import { app } from "../lib/app.svelte";
@@ -20,7 +20,7 @@
     }
   }
   async function create() {
-    const shelf = of === "shelf";
+    const shelf = of !== "category";
     const answer = await ask({ title: t(shelf ? "newShelf" : "newCategory"), input: "", placeholder: t(shelf ? "shelfExample" : "categoryExample"), yes: t("create") });
     if (!answer) return;
     try {
@@ -40,7 +40,7 @@
       <span dir="auto">{g.name}</span>
     </label>
   {/each}
-  <button class="plain soft" onclick={create}><Icon name="plus" size={16} />{t(of === "shelf" ? "newShelf" : "newCategory")}</button>
+  <button class="plain soft" onclick={create}><Icon name="plus" size={16} />{t(of !== "category" ? "newShelf" : "newCategory")}</button>
 </div>
 
 <style>

@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type ReadingMode = "rtl" | "ltr" | "vertical";
-export type GroupKind = "shelf" | "category";
+export type GroupKind = "shelf" | "comic_shelf" | "category";
+export type FileKind = "book" | "comic";
 
 export interface AppError {
   code: string;
@@ -16,7 +17,8 @@ export interface Group {
   count: number;
 }
 
-export interface Book {
+/** A book or a comic: one file that Shoka keeps its own copy of. */
+export interface LibraryFile {
   id: number;
   title: string;
   author: string;
@@ -58,6 +60,22 @@ export interface OpenBook {
   at_spine: number;
   at_place: number;
   bookmarks: Bookmark[];
+}
+
+export interface Issue {
+  id: number;
+  title: string;
+}
+
+export interface OpenComic {
+  id: number;
+  title: string;
+  series: string;
+  reading_mode: ReadingMode | null;
+  pages: number;
+  page: number;
+  previous: Issue | null;
+  next: Issue | null;
 }
 
 export interface ImportReport {
@@ -124,7 +142,7 @@ export interface Download {
 
 export interface HistoryEntry {
   id: number;
-  kind: "manga" | "book";
+  kind: "manga" | FileKind;
   item_id: number;
   chapter_id: number | null;
   title: string;
@@ -196,6 +214,7 @@ export type Verdict = "fine" | "adult" | "unsaid";
 export interface Reading {
   manga?: number;
   book?: number;
+  comic?: number;
   line: string;
 }
 
@@ -257,11 +276,18 @@ export const api = {
   history: () => invoke<HistoryEntry[]>("history"),
   deleteHistory: (id: number | null) => invoke<void>("delete_history", { id }),
 
-  books: () => invoke<Book[]>("books"),
-  addBooks: (paths: string[]) => invoke<ImportReport>("add_books", { paths }),
-  editBook: (id: number, edit: { title: string; author: string; series: string; series_index: number | null }) => invoke<void>("edit_book", { id, edit }),
-  setBookCover: (id: number, image: string | null) => invoke<void>("set_book_cover", { id, image }),
-  removeBook: (id: number) => invoke<void>("remove_book", { id }),
+  files: (of: FileKind) => invoke<LibraryFile[]>("files", { of }),
+  /** In bytes. */
+  filesSize: (of: FileKind, paths: string[]) => invoke<number>("files_size", { of, paths }),
+  addFiles: (of: FileKind, paths: string[]) => invoke<ImportReport>("add_files", { of, paths }),
+  editFile: (of: FileKind, id: number, edit: { title: string; author: string; series: string; series_index: number | null }) => invoke<void>("edit_file", { of, id, edit }),
+  setFileCover: (of: FileKind, id: number, image: string | null) => invoke<void>("set_file_cover", { of, id, image }),
+  removeFile: (of: FileKind, id: number) => invoke<void>("remove_file", { of, id }),
+
+  openComic: (id: number) => invoke<OpenComic>("open_comic", { id }),
+  saveComicProgress: (id: number, page: number, pageCount: number) => invoke<void>("save_comic_progress", { id, page, pageCount }),
+  setComicMode: (id: number, mode: ReadingMode | null) => invoke<void>("set_comic_mode", { id, mode }),
+
   openBook: (id: number) => invoke<OpenBook>("open_book", { id }),
   closeBook: () => invoke<void>("close_book"),
   saveBookProgress: (id: number, spine: number, place: number, percent: number, finished: boolean) =>
@@ -326,6 +352,7 @@ const FILES = navigator.userAgent.includes("Windows") ? "http://shoka.localhost"
 const encodePath = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 
 export const coverUrl = (name: string) => `${FILES}/cover/${encodeURIComponent(name)}`;
-export const pageUrl = (chapter: number, page: number, retry = 0) => `${FILES}/page/${chapter}/${page}${retry ? `?retry=${retry}` : ""}`;
+/** A page of a chapter, or of a comic. `retry` only has to be different each time. */
+export const pageUrl = (of: "page" | "comic", id: number, page: number, retry = 0) => `${FILES}/${of}/${id}/${page}${retry ? `?retry=${retry}` : ""}`;
 export const bookFileUrl = (book: number, path: string) => `${FILES}/book/${book}/${encodePath(path)}`;
 export const remoteImageUrl = (reference: string) => `${FILES}/remote/${encodeURIComponent(reference)}`;

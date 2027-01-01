@@ -1,7 +1,7 @@
-//! Fills a folder with made-up books and manga for trying the app by hand:
+//! Fills a folder with made-up books, comics and manga for trying the app by hand:
 //! cargo run -p shoka-core --features samples --example make_samples -- some/folder
 
-use shoka_core::samples::{write_cbz, write_epub, Cover, Sample};
+use shoka_core::samples::{write_cbz, write_comic, write_epub, Cover, Sample};
 use std::fs::{create_dir_all, write};
 use std::path::PathBuf;
 
@@ -25,4 +25,16 @@ fn main() {
         write_cbz(&series.join(format!("Chapter {ch}.cbz")), 7, [70 + ch * 30, 96, 150]);
     }
     write_cbz(&root.join("manga/Paper Tigers.cbz"), 5, [170, 92, 70]);
+
+    let comics = root.join("comics");
+    create_dir_all(comics.join("Night Ferry")).unwrap();
+    for n in 1..=12 {
+        write_cbz(&comics.join(format!("Night Ferry/Night Ferry {n:03} (2016) (Digital).cbz")), 6, [60, 70 + n * 12, 110]);
+    }
+    let info = "<ComicInfo><Title>Low Tide</Title><Series>Harbour Lights</Series><Number>1</Number><Volume>2019</Volume><Writer>Mara Ellison</Writer><LanguageISO>en</LanguageISO></ComicInfo>";
+    write_comic(&comics.join("hl1.cbz"), 9, [150, 120, 60], info);
+    write_comic(&comics.join("حكايات المرفأ 01.cbz"), 5, [140, 70, 90], "<ComicInfo><Manga>YesAndRightToLeft</Manga></ComicInfo>");
+    write_cbz(&comics.join("The Glass Orchard.cbz"), 4, [90, 130, 90]);
+    write(comics.join("old.cbr"), b"Rar!\x1a\x07\x01\x00").unwrap();
+    write(comics.join("broken.cbz"), b"not a comic").unwrap();
 }

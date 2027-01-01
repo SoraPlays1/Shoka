@@ -22,7 +22,8 @@ pub fn best(kind: Kind, title: &str, author: &str, found: &[Media]) -> Option<Me
         return Some((*m).clone());
     }
     // Ordinary novels share titles with light novels all the time, so a book needs its author to match.
-    if kind == Kind::LightNovel {
+    // Comics from elsewhere share them with manga, but most don't say who made them.
+    if kind == Kind::LightNovel || (kind == Kind::Comic && !author.is_unknown()) {
         return None;
     }
     let (first, named) = *same.first()?;
@@ -129,6 +130,13 @@ mod tests {
         assert!(best(Kind::LightNovel, "Overlord", "Max Hastings", &found).is_none());
         assert!(best(Kind::LightNovel, "Overlord", "", &found).is_none());
         assert_eq!(best(Kind::LightNovel, "overlord", "Maruyama, Kugane", &found).map(|m| m.id), Some(1));
+    }
+
+    #[test]
+    fn comics_go_by_their_author_if_they_name_one() {
+        let found = [media(1, 110805, ["MONSTER", "Monster"], &[], &["Naoki Urasawa"])];
+        let pick = |author| best(Kind::Comic, "Monster", author, &found).map(|m| m.id);
+        assert_eq!((pick("Tom King"), pick("Naoki Urasawa"), pick("")), (None, Some(1), Some(1)));
     }
 
     #[test]

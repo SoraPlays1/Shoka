@@ -36,6 +36,12 @@ test("going where the reader already is changes nothing", () => {
   expect(follow([{ page: "browse", tab: "extensions" }], { page: "browse" }, null)).toEqual([list]);
 });
 
+test("a comic opens on top of its section", () => {
+  const comics: Route = { page: "comics" };
+  expect(follow([library], comics, null)).toEqual([comics]);
+  expect(follow([comics], { page: "read-comic", id: 3 }, null)).toEqual([comics, { page: "read-comic", id: 3 }]);
+});
+
 test("other places work as before", () => {
   expect(follow([library], details, null)).toEqual([library, details]);
   expect(follow([library, details], { page: "settings" }, [list, source])).toEqual([{ page: "settings" }]);

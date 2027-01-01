@@ -1,5 +1,6 @@
 export type Route =
   | { page: "manga" }
+  | { page: "comics" }
   | { page: "books" }
   | { page: "browse"; tab?: "sources" | "extensions" }
   | { page: "updates" }
@@ -11,10 +12,11 @@ export type Route =
   | { page: "search-all" }
   | { page: "source"; id: string; name: string; hasLatest?: boolean; query?: string; genre?: string }
   | { page: "read-manga"; manga: number; chapter: number }
+  | { page: "read-comic"; id: number }
   | { page: "read-book"; id: number };
 
 /** Sidebar sections. Going to one starts a new trail for the back button. */
-const TOP = ["manga", "books", "browse", "updates", "history", "downloads", "anilist", "settings"];
+const TOP = ["manga", "comics", "books", "browse", "updates", "history", "downloads", "anilist", "settings"];
 
 const listsManga = (r: Route) => r.page === "source" || r.page === "search-all";
 

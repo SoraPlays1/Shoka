@@ -5,7 +5,7 @@
   import type { Route } from "../lib/trail";
   import Icon from "./Icon.svelte";
 
-  const places = $derived((["manga", "books", "browse", "updates", "history", "downloads", "anilist", "settings"] as const).filter((p) => p !== "anilist" || app.anilist?.available));
+  const places = $derived((["manga", "comics", "books", "browse", "updates", "history", "downloads", "anilist", "settings"] as const).filter((p) => p !== "anilist" || app.anilist?.available));
   const account = $derived(app.anilist?.account);
   const active = $derived(app.trail[0].page);
   const downloading = $derived(app.update === "ready" ? null : app.update);

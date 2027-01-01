@@ -12,8 +12,9 @@ pub use sign_in::Page as SignInPage;
 use crate::error::{Error, Result};
 use crate::library::Library;
 use crate::manga::LOCAL;
-use crate::util::{is_volume, volume_number};
-use client::{Change, Client, Entry, Kind, Media, Viewer};
+use crate::util::{is_volume, volume_number, without_volume};
+pub(crate) use client::Kind;
+use client::{Change, Client, Entry, Media, Viewer};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -170,8 +171,8 @@ pub(crate) struct Work {
 }
 
 impl Work {
-    pub fn new(is_manga: bool, media_id: Option<i64>, title: String, series: String, author: String) -> Work {
-        Work { kind: if is_manga { Kind::Manga } else { Kind::LightNovel }, media_id, title, series, author }
+    pub fn new(kind: Kind, media_id: Option<i64>, title: String, series: String, author: String) -> Work {
+        Work { kind, media_id, title, series, author }
     }
 }
 
@@ -428,6 +429,7 @@ impl AniList {
     async fn find(&self, token: &str, work: &Work) -> Result<Option<Media>> {
         let titles = match work.kind {
             Kind::Manga => vec![work.title.clone()],
+            Kind::Comic => vec![without_volume(&work.title)],
             Kind::LightNovel if work.author.is_empty() => vec![],
             Kind::LightNovel => matching::book_titles(&work.title, &work.series),
         };
@@ -596,7 +598,8 @@ impl Library {
                 let volume = if finished { index.or_else(|| volume_number(&title)).unwrap_or(0.0) } else { 0.0 };
                 Reading { started: finished || percent > 0.0, chapters: 0, volumes: volume as i64 }
             };
-            let work = Work::new(manga.is_some(), r.get(2)?, title, r.get(10)?, r.get(9)?);
+            let kind = if manga.is_some() { Kind::Manga } else { Kind::LightNovel };
+            let work = Work::new(kind, r.get(2)?, title, r.get(10)?, r.get(9)?);
             Ok(Row {
                 item: Item { id: r.get(0)?, work, reading },
                 new: r.get(1)?,

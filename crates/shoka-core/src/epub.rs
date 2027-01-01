@@ -407,7 +407,7 @@ fn read_text(zip: &mut ZipArchive<BufReader<File>>, path: &str) -> Result<String
     Ok(decode_text(&bytes))
 }
 
-fn decode_text(bytes: &[u8]) -> String {
+pub(crate) fn decode_text(bytes: &[u8]) -> String {
     let utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| read(*c)).collect();
         String::from_utf16_lossy(&units)

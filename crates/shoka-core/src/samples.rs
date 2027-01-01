@@ -112,13 +112,18 @@ pub fn page_png(page: u32, tint: [u8; 3]) -> Vec<u8> {
 }
 
 pub fn write_cbz(path: &Path, pages: u32, tint: [u8; 3]) {
+    write_comic(path, pages, tint, "<ComicInfo/>");
+}
+
+/// The same, with a `ComicInfo.xml` that says something.
+pub fn write_comic(path: &Path, pages: u32, tint: [u8; 3], info: &str) {
     let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
     for n in 1..=pages {
         zip.start_file(format!("{n}.png"), SimpleFileOptions::default()).unwrap();
         zip.write_all(&page_png(n, tint)).unwrap();
     }
     zip.start_file("ComicInfo.xml", SimpleFileOptions::default()).unwrap();
-    zip.write_all(b"<ComicInfo/>").unwrap();
+    zip.write_all(info.as_bytes()).unwrap();
     zip.finish().unwrap();
 }
 

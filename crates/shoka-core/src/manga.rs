@@ -1,8 +1,8 @@
 //! The Manga half of the library, for both local files and manga from sources.
 
-use crate::comics;
 use crate::error::{Error, Result};
 use crate::library::Library;
+use crate::pages;
 use crate::util::{chapter_number, now};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::Serialize;
@@ -160,7 +160,7 @@ impl Library {
         if !root.is_dir() {
             return Err(Error::NotFound);
         }
-        let found = comics::scan(&root)?;
+        let found = pages::scan(&root)?;
         self.db().execute("UPDATE manga SET missing = 1 WHERE source_id = ?", [LOCAL])?;
         for manga in &found {
             let (id, has_cover): (i64, bool) = {
@@ -181,7 +181,7 @@ impl Library {
             if !has_cover {
                 let image = match &manga.cover {
                     Some(path) => std::fs::read(path).ok(),
-                    None => manga.chapters.iter().find_map(|c| comics::read_page(&root.join(&c.key), 0).ok()).map(|p| p.0),
+                    None => manga.chapters.iter().find_map(|c| pages::read_page(&root.join(&c.key), 0).ok()).map(|p| p.0),
                 };
                 if let Some(bytes) = image {
                     self.set_manga_cover(id, &bytes)?;
@@ -323,7 +323,7 @@ impl Library {
             "UPDATE chapter SET last_page = ?1, page_count = ?2, read = read OR ?3 WHERE id = ?4",
             params![page.clamp(0, (page_count - 1).max(0)), page_count, finished, id],
         )?;
-        self.note_read(Some(id), None)
+        self.note_read("chapter_id", id)
     }
 
     pub fn mark_read(&self, chapters: &[i64], read: bool) -> Result<()> {

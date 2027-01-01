@@ -1,6 +1,8 @@
 //! Tells whether something is 18+ from the words sites use for it. Sites differ in what they call it and in which language, and
 //! when in doubt the answer is yes: a filter that lets one through is worse than one that hides a title too many.
 
+use crate::util::digit_runs;
+
 /// Parts of words that only turn up in tags for 18+ titles. Compared without accents.
 #[rustfmt::skip]
 const STEMS: &[&str] = &[
@@ -48,26 +50,15 @@ pub fn is_adult_site(name: &str) -> bool {
     let name = plain(name);
     has_age_mark(&name)
         || ["hentai", "porn", "xxx", "nsfw", "doujin", "smut", "eroti", "lewd", "adult"].iter().any(|w| name.contains(w))
-        || numbers(&name).any(|(_, n, _)| n == "18")
+        || digit_runs(&name).any(|(_, n, _)| n == "18")
 }
 
 /// "18+", "+18", "R18", "R-19" and the like.
 fn has_age_mark(text: &str) -> bool {
-    numbers(text).any(|(before, n, after)| {
+    digit_runs(text).any(|(before, n, after)| {
         let before = before.trim_end();
         let rated = before.trim_end_matches(['-', ' ']).strip_suffix('r').is_some_and(|rest| !rest.ends_with(char::is_alphanumeric));
         matches!(n, "18" | "19" | "21") && (after.trim_start().starts_with(['+', '禁', '금', '⁺']) || before.ends_with('+') || (rated && n != "21"))
-    })
-}
-
-/// Every number in a text, with what comes before and after it.
-fn numbers(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
-    let mut from = 0;
-    std::iter::from_fn(move || {
-        let start = from + text[from..].find(|c: char| c.is_ascii_digit())?;
-        let end = text[start..].find(|c: char| !c.is_ascii_digit()).map_or(text.len(), |n| start + n);
-        from = end;
-        Some((&text[..start], &text[start..end], &text[end..]))
     })
 }
 

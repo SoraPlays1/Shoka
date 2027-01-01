@@ -14,7 +14,7 @@
   const ready = $derived(!!entries?.length);
   const days = $derived(Object.entries(Object.groupBy(entries ?? [], (h) => i18n.day(h.read_at))));
 
-  const read = (h: HistoryEntry) => app.go(h.kind === "book" ? { page: "read-book", id: h.item_id } : { page: "read-manga", manga: h.item_id, chapter: h.chapter_id! });
+  const read = (h: HistoryEntry) => app.go(h.kind === "manga" ? { page: "read-manga", manga: h.item_id, chapter: h.chapter_id! } : { page: `read-${h.kind}`, id: h.item_id });
   async function clear() {
     if (await ask({ title: t("clearHistory"), text: t("clearHistoryText"), yes: t("clear"), danger: true })) api.deleteHistory(null).then(load, (e) => app.fail(e));
   }

@@ -1,10 +1,10 @@
 //! Joins the library to sources: opening manga, reading pages, downloading and checking for new chapters.
 
 use crate::adult::{is_adult_tag, is_adult_title};
-use crate::comics;
 use crate::error::{Error, Result};
 use crate::library::Library;
 use crate::manga::LOCAL;
+use crate::pages;
 use crate::sources::{BrowseKind, Genres, MangaRef, Rating, Sources};
 use crate::util::{free_path, now, safe_name, sniff_image};
 use futures_util::StreamExt;
@@ -212,7 +212,7 @@ impl Online {
 
     pub async fn page_count(&self, chapter: i64) -> Result<usize> {
         let count = match self.lib.chapter_file(chapter)? {
-            Some(path) => blocking(move || Ok(comics::page_names(&path)?.len())).await?,
+            Some(path) => blocking(move || Ok(pages::page_names(&path)?.len())).await?,
             None => self.page_refs(chapter).await?.len(),
         };
         if count == 0 {
@@ -224,7 +224,7 @@ impl Online {
     /// One page, from this computer if it is here and from its source otherwise.
     pub async fn page(&self, chapter: i64, index: usize) -> Result<(Vec<u8>, &'static str)> {
         if let Some(path) = self.lib.chapter_file(chapter)? {
-            return blocking(move || comics::read_page(&path, index)).await;
+            return blocking(move || pages::read_page(&path, index)).await;
         }
         let bytes = self.online_page(chapter, index).await?;
         let mime = sniff_image(&bytes).map_or("application/octet-stream", |t| t.1);
@@ -316,7 +316,7 @@ impl Online {
         blocking(move || {
             std::fs::create_dir_all(&dir)?;
             let target = free_path(&dir, &safe_name(&c.name), "cbz");
-            comics::write_cbz(&target, &pages)?;
+            pages::write_cbz(&target, &pages)?;
             Ok(target)
         })
         .await

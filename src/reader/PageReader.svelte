@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { api, pageUrl, type Chapter, type Manga, type ReadingMode } from "../lib/api";
+  import type { ReadingMode } from "../lib/api";
   import { app, errorText, siteOf } from "../lib/app.svelte";
   import { t } from "../lib/i18n.svelte";
   import Empty from "../parts/Empty.svelte";
@@ -11,8 +11,9 @@
   import { Magnifier } from "./magnifier.svelte";
   import ReaderFrame from "./ReaderFrame.svelte";
   import { spreads } from "./spreads";
+  import { openWork, type Part, type Work, type WorkRoute } from "./works";
 
-  let { manga: mangaId, chapter: chapterId }: { manga: number; chapter: number } = $props();
+  let { route }: { route: WorkRoute } = $props();
 
   let frame: ReaderFrame;
   let stage = $state<HTMLElement>();
@@ -22,11 +23,11 @@
     () => sheet,
     () => strip,
   );
-  let manga = $state<Manga | null>(null);
-  let chapters = $state<Chapter[]>([]);
+  let work = $state.raw<Work | null>(null);
+  let mode = $state<ReadingMode>(app.mangaView.mode);
   let count = $state(0);
   let page = $state(0);
-  /** Past the last page, where the next chapter is offered. */
+  /** Past the last page, where the next part is offered. */
   let ended = $state(false);
   let failed = $state("");
   let site = $state("");
@@ -37,13 +38,8 @@
   let retries = $state<Record<number, number>>({});
   let saveTimer = 0;
 
-  const mode = $derived<ReadingMode>(manga?.reading_mode ?? app.mangaView.mode);
   const pairs = $derived(spreads(count, app.mangaView.double, wide));
   const spread = $derived(Math.max(0, pairs.findIndex((s) => s.includes(page))));
-  const index = $derived(chapters.findIndex((c) => c.id === chapterId));
-  const chapter = $derived(chapters[index]);
-  const nextChapter = $derived(chapters[index + 1]);
-  const previousChapter = $derived(chapters[index - 1]);
 
   onMount(() => {
     load();
@@ -53,12 +49,10 @@
   async function load() {
     failed = site = "";
     try {
-      const data = await api.manga(mangaId);
-      ({ manga, chapters } = data);
-      const n = await api.pageCount(chapterId);
-      const c = data.chapters.find((c) => c.id === chapterId);
-      page = c && !c.read ? Math.min(c.last_page, n - 1) : 0;
-      count = n;
+      const opened = await openWork(route);
+      work = opened;
+      mode = opened.mode;
+      ({ count, page } = await opened.start());
       save();
       if (mode === "vertical") {
         await tick();
@@ -72,7 +66,9 @@
   }
 
   $effect(() => {
-    if (count && chapter) app.reading = { manga: mangaId, line: t("readingNow", { place: `${chapter.name} · ${t("pageOfPages", { n: page + 1, total: count })}` }) };
+    if (!count || !work) return;
+    const line = t("pageOfPages", { n: page + 1, total: count });
+    app.reading = { ...work.reading, line: work.place ? t("readingNow", { place: `${work.place} · ${line}` }) : line };
   });
 
   let unsaved: number | null = null;
@@ -85,15 +81,15 @@
   function flush() {
     clearTimeout(saveTimer);
     if (unsaved === null || !count) return;
-    api.saveChapterProgress(chapterId, unsaved, count).catch((e) => app.fail(e));
+    work?.save(unsaved, count).catch((e) => app.fail(e));
     unsaved = null;
   }
 
-  const openChapter = (c: Chapter | undefined) => c && app.replace({ page: "read-manga", manga: mangaId, chapter: c.id });
+  const goTo = (part: Part | undefined) => part && app.replace(part.route);
 
   function next() {
     if (mode === "vertical") return strip?.scrollBy({ top: strip.clientHeight * 0.85, behavior: "smooth" });
-    if (ended) return openChapter(nextChapter);
+    if (ended) return goTo(work?.next);
     if (spread < pairs.length - 1) {
       page = pairs[spread + 1][0];
       save();
@@ -108,8 +104,8 @@
   const onScreen = $derived(mode === "vertical" ? [page] : (pairs[spread] ?? []));
   // Someone who zoomed in on a page is still looking at it.
   const closeUp = $derived(mode !== "vertical" && magnifier.scale > 1);
-  const autoReady = $derived(count > 0 && aim === null && !closeUp && (over ? !!nextChapter : onScreen.every((n) => loaded.has(n))));
-  const autoTurn = () => (over ? openChapter(nextChapter) : next());
+  const autoReady = $derived(count > 0 && aim === null && !closeUp && (over ? !!work?.next : onScreen.every((n) => loaded.has(n))));
+  const autoTurn = () => (over ? goTo(work?.next) : next());
 
   const shown = $derived(`${mode} ${ended} ${onScreen}`);
   $effect(() => {
@@ -128,7 +124,7 @@
     else if (spread > 0) {
       page = pairs[spread - 1][0];
       save();
-    } else openChapter(previousChapter);
+    } else goTo(work?.previous);
   }
   function jump(to: number) {
     ended = false;
@@ -205,10 +201,10 @@
   }
 
   async function setMode(value: ReadingMode) {
-    if (!manga) return;
-    manga.reading_mode = value;
+    if (!work) return;
+    mode = value;
     ended = false;
-    await api.setReadingMode(mangaId, value).catch((e) => app.fail(e));
+    await work.setMode(value).catch((e) => app.fail(e));
     if (value === "vertical") {
       await tick();
       magnifier.center();
@@ -248,24 +244,34 @@
       }}><Icon name="refresh" />{t("pageFailed", { n: n + 1 })}</button
     >
   {:else}
-    <img src={pageUrl(chapterId, n, retries[n])} alt={t("pageNumber", { n: n + 1 })} onload={sized(n)} onerror={() => failedToLoad(n)} draggable="false" />
+    <img src={work!.url(n, retries[n])} alt={t("pageNumber", { n: n + 1 })} onload={sized(n)} onerror={() => failedToLoad(n)} draggable="false" />
+  {/if}
+{/snippet}
+
+{#snippet beside(part: Part | undefined, back: boolean)}
+  {#if work && (part || work.words.last)}
+    <button class="plain" onclick={() => goTo(part)} disabled={!part} title={part?.name}>
+      {#if back}<Icon name="back" size={16} flips />{/if}
+      <span class="wide">{t(back ? work.words.previous : work.words.next)}</span>
+      {#if !back}<Icon name="forward" size={16} flips />{/if}
+    </button>
   {/if}
 {/snippet}
 
 {#snippet end()}
   <div class="end">
-    <p class="soft">{t("chapterDone")}</p>
-    <h2 dir="auto">{chapter?.name}</h2>
-    {#if nextChapter}
+    <p class="soft">{t("youFinished")}</p>
+    <h2 dir="auto">{work?.name}</h2>
+    {#if work?.next}
       <button
         class="main"
         onclick={(e) => {
           e.stopPropagation();
-          openChapter(nextChapter);
-        }}>{t("nextChapterNamed", { name: nextChapter.name })}</button
+          goTo(work?.next);
+        }}>{t("nextNamed", { name: work.next.name })}</button
       >
     {:else}
-      <p>{t("lastChapter")}</p>
+      {#if work?.words.last}<p>{t(work.words.last)}</p>{/if}
       <button
         onclick={(e) => {
           e.stopPropagation();
@@ -276,7 +282,7 @@
   </div>
 {/snippet}
 
-<ReaderFrame bind:this={frame} title={manga?.title ?? ""} subtitle={chapter?.name ?? ""} {bars} onback={() => app.back()}>
+<ReaderFrame bind:this={frame} title={work?.title ?? ""} subtitle={work?.subtitle ?? ""} {bars} onback={() => app.back()}>
   {#snippet tools()}
     <AutoScroll at={`${spread} ${ended} ${moves}`} ready={autoReady} turn={autoTurn} />
     <button class={["plain icon", app.magnifier.on && "on"]} onclick={() => magnifier.toggle()} disabled={!magnifier.usable} title={t("magnifierText")} aria-label={t("magnifier")} aria-pressed={app.magnifier.on}><Icon name="zoom" /></button>
@@ -304,7 +310,7 @@
     {#if site}
       <SiteCheck {site} onpassed={load} />
     {:else if failed}
-      <Empty title={t("cannotOpenChapter")} text={failed}>
+      <Empty title={t(route.page === "read-comic" ? "cannotOpenComic" : "cannotOpenChapter")} text={failed}>
         <button class="main" onclick={load}>{t("tryAgain")}</button>
         <button onclick={() => app.back()}>{t("back")}</button>
       </Empty>
@@ -329,18 +335,18 @@
         {#each pairs[spread] ?? [] as n (n)}{@render picture(n)}{/each}
       </div>
       <div class="ahead" aria-hidden="true">
-        {#each ahead as n (n)}<img src={pageUrl(chapterId, n, retries[n])} alt="" onload={sized(n)} />{/each}
+        {#each ahead as n (n)}<img src={work!.url(n, retries[n])} alt="" onload={sized(n)} />{/each}
       </div>
     {/if}
   </div>
 
   {#snippet foot()}
-    <button class="plain" onclick={() => openChapter(previousChapter)} disabled={!previousChapter}><Icon name="back" size={16} flips /><span class="wide">{t("previousChapter")}</span></button>
+    {@render beside(work?.previous, true)}
     {#if count}
       <input type="range" min="0" max={count - 1} dir={mode === "rtl" ? "rtl" : "ltr"} value={page} oninput={(e) => jump(e.currentTarget.valueAsNumber)} aria-label={t("page")} />
       <span class="soft small">{t("pageOf", { n: page + 1, total: count })}</span>
     {:else}<span class="fill"></span>{/if}
-    <button class="plain" onclick={() => openChapter(nextChapter)} disabled={!nextChapter}><span class="wide">{t("nextChapter")}</span><Icon name="forward" size={16} flips /></button>
+    {@render beside(work?.next, false)}
   {/snippet}
 </ReaderFrame>
 

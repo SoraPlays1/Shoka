@@ -127,6 +127,8 @@ pub struct MangaStatistics {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     Manga,
+    /// Only ever looked up. Comics aren't put on anyone's list.
+    Comic,
     LightNovel,
 }
 
@@ -205,7 +207,7 @@ impl Client {
             media: Vec<Media>,
         }
         let formats = match kind {
-            Some(Kind::Manga) => json!(["MANGA", "ONE_SHOT"]),
+            Some(Kind::Manga | Kind::Comic) => json!(["MANGA", "ONE_SHOT"]),
             Some(Kind::LightNovel) => json!(["NOVEL"]),
             None => json!(["MANGA", "ONE_SHOT", "NOVEL"]),
         };

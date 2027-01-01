@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
-import { api, type AniListStatus, type AppError, type NewRelease, type OnlineEvent, type Reading } from "./api";
+import { api, type AniListStatus, type AppError, type FileKind, type NewRelease, type OnlineEvent, type Reading } from "./api";
 import { ask, asking } from "./ask.svelte";
+import { fileWords } from "./file-words";
 import { i18n, t, type Key } from "./i18n.svelte";
 import { browsedIn, follow, type Route } from "./trail";
 
@@ -21,6 +22,7 @@ export interface MangaView {
 export interface LibraryView {
   mangaSort: "title" | "added" | "read" | "unread";
   bookSort: "title" | "author" | "added" | "read" | "series";
+  comicSort: LibraryView["bookSort"];
   /** Empty for every language. */
   sourceLang: string;
   /** The same for searching every source at once, or null until the reader chooses. */
@@ -32,6 +34,9 @@ export interface AutoScroll {
   every: number;
   unit: "seconds" | "minutes";
 }
+
+/** From this many gigabytes on, adding files asks first. */
+const MANY_GIGABYTES = 2;
 
 export interface Toast {
   id: number;
@@ -46,6 +51,8 @@ class AppState {
   /** Where the reader last was in Browse. */
   private browsed: Route[] | null = null;
   toasts = $state<Toast[]>([]);
+  /** How many books or comics have been copied so far, while that goes on. */
+  adding = $state<{ done: number; total: number } | null>(null);
   checking = $state<{ done: number; total: number } | null>(null);
   /** Goes up whenever downloads move, so pages showing them can reload. */
   downloadsTick = $state(0);
@@ -61,7 +68,7 @@ class AppState {
 
   bookView = $state<BookView>({ layout: "pages", font: "book", size: 100, spacing: 1.6, margin: 56, colors: "app" });
   mangaView = $state<MangaView>({ mode: "rtl", double: false });
-  libraryView = $state<LibraryView>({ mangaSort: "title", bookSort: "title", sourceLang: "", searchLang: null });
+  libraryView = $state<LibraryView>({ mangaSort: "title", bookSort: "title", comicSort: "title", sourceLang: "", searchLang: null });
   autoScroll = $state<AutoScroll>({ on: false, every: 15, unit: "seconds" });
   /** Only until the reader opens something else to read. */
   autoScrollPaused = $state(false);
@@ -110,6 +117,35 @@ class AppState {
       this.libraryTick++;
       if (e.new_chapters) this.say(t("foundChapters", { n: e.new_chapters }));
       if (e.failed) this.say(t("checkFailed", { n: e.failed }), true);
+    }
+  }
+
+  /** Copies books or comics into the library and says how that went. Returns how many are new. */
+  async addFiles(of: FileKind, paths: string[]): Promise<number> {
+    const words = fileWords[of];
+    try {
+      const gigabytes = (await api.filesSize(of, paths)) / 1e9;
+      if (gigabytes >= MANY_GIGABYTES && !(await ask({ title: t("addMany", { n: Math.round(gigabytes) }), text: t("addManyText"), yes: t("add") }))) return 0;
+    } catch (e) {
+      this.fail(e);
+      return 0;
+    }
+    this.adding = { done: 0, total: 0 };
+    try {
+      const stop = await listen<[number, number]>("adding", ({ payload: [done, total] }) => (this.adding = { done, total }));
+      const report = await api.addFiles(of, paths).finally(stop);
+      if (report.added.length) this.say(t(words.added, { n: report.added.length }));
+      if (report.duplicates) this.say(t(words.known, { n: report.duplicates }));
+      for (const f of report.failed.slice(0, 4)) this.say(`${f.file}: ${codeText(f.code)}`, true);
+      if (report.failed.length > 4) this.say(t("filesFailed", { n: report.failed.length - 4 }), true);
+      if (!report.added.length && !report.duplicates && !report.failed.length) this.say(t(words.notFound), true);
+      return report.added.length;
+    } catch (e) {
+      this.fail(e);
+      return 0;
+    } finally {
+      this.adding = null;
+      this.libraryTick++;
     }
   }
 
