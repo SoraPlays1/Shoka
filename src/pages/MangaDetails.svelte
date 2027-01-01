@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { api, type Chapter, type Manga } from "../lib/api";
+  import { api, type Chapter, type GenreGroup, type Manga } from "../lib/api";
   import { app } from "../lib/app.svelte";
   import { ask } from "../lib/ask.svelte";
+  import { findGenre } from "../lib/genres";
   import { i18n, t, type Key } from "../lib/i18n.svelte";
+  import { keep, place } from "../lib/places.svelte";
   import AniListRow from "../parts/AniListRow.svelte";
   import Cover from "../parts/Cover.svelte";
   import Empty from "../parts/Empty.svelte";
@@ -13,10 +15,16 @@
   let manga = $state<Manga | null>(null);
   let chapters = $state<Chapter[]>([]);
   let refreshing = $state(false);
-  let newestFirst = $state(true);
+  const view = keep(() => {
+    const view = $state({ newestFirst: true });
+    return view;
+  });
+  /** What the source can list by genre, if that is known. */
+  let listed = $state.raw<GenreGroup[]>([]);
 
   const local = $derived(manga?.source_id === "local");
-  const shown = $derived(newestFirst ? chapters.toReversed() : chapters);
+  const shown = $derived(view.newestFirst ? chapters.toReversed() : chapters);
+  const ready = $derived(chapters.length > 0);
   const unread = $derived(chapters.filter((c) => !c.read));
   // Carry on with the chapter in progress, or else the first unread one.
   const resume = $derived(chapters.find((c) => !c.read && c.last_page > 0) ?? unread[0]);
@@ -49,10 +57,19 @@
     app.downloadsTick;
     app.libraryTick;
     load().then(() => {
-      if (first && manga && !local && !manga.refreshed_at) refresh();
+      if (first && manga && !local) {
+        findGenres(manga.source_id);
+        if (!manga.refreshed_at) refresh();
+      }
       first = false;
     });
   });
+
+  /** Starting the engine just for this would be too much. Without an answer, every genre can be tried. */
+  async function findGenres(source: string) {
+    const running = (await api.engineStatus().catch(() => null))?.running;
+    if (running) listed = (await api.genres(source).catch(() => null))?.groups ?? [];
+  }
 
   async function remove() {
     if (!manga) return;
@@ -72,18 +89,19 @@
     if (ids.length > 50 && !(await ask({ title: t("downloadManyTitle", { n: ids.length }), text: t("downloadManyText"), yes: t("download") }))) return;
     run(() => api.queueDownloads(ids));
   }
+  const showGenre = (genre: string) => manga && app.go({ page: "source", id: manga.source_id, name: manga.source_name, genre });
   const read = (c: Chapter) => app.go({ page: "read-manga", manga: id, chapter: c.id });
   const statusKey = $derived(manga && i18n.has(`status_${manga.status}`) ? (`status_${manga.status}` as Key) : null);
 </script>
 
-<div class="page">
+<div class="page" {@attach place(ready)}>
   <button class="plain back" onclick={() => app.back()}><Icon name="back" flips />{t("back")}</button>
   {#if manga}
     <section>
       <div class="cover"><Cover cover={manga.cover} title={manga.title} author={manga.author} /></div>
       <div class="info">
         <h1 class="selectable" dir="auto">{manga.title}</h1>
-        {#if manga.author}<p dir="auto">{manga.author}</p>{/if}
+        {#if manga.author}<p class="author" dir="auto">{manga.author}</p>{/if}
         <p class="soft">{[local ? t("onThisComputer") : manga.source_name, statusKey ? t(statusKey) : ""].filter(Boolean).join(" · ")}</p>
         <div class="actions">
           {#if resume}<button class="main" onclick={() => read(resume)}>{t(started ? "continueNamed" : "startReading", { name: resume.name })}</button>{/if}
@@ -94,8 +112,18 @@
           {/if}
           <button onclick={refresh} disabled={refreshing}><span class={[refreshing && "spin"]} style:display="inline-flex"><Icon name="refresh" /></span>{t("refresh")}</button>
         </div>
+        {#if manga.genres.length}
+          <div class="genres">
+            {#each manga.genres as genre}
+              {#if !local && (!listed.length || findGenre(listed, genre))}
+                <button onclick={() => showGenre(genre)} title={t("moreOfGenre", { genre })} dir="auto">{genre}</button>
+              {:else}
+                <span dir="auto">{genre}</span>
+              {/if}
+            {/each}
+          </div>
+        {/if}
         {#if manga.description}<p class="description selectable" dir="auto">{manga.description}</p>{/if}
-        {#if manga.genres.length}<p class="soft small" dir="auto">{manga.genres.join(", ")}</p>{/if}
         {#if manga.in_library}
           <div class="categories"><span class="soft">{t("categories")}</span><GroupPicker of="category" item={id} chosen={manga.categories} onchange={load} /></div>
           <AniListRow manga={id} title={manga.title} />
@@ -105,7 +133,7 @@
 
     <div class="bar">
       <h2>{t("chapterCount", { n: chapters.length })}</h2>
-      <button class="plain" onclick={() => (newestFirst = !newestFirst)}>{t(newestFirst ? "newestFirst" : "oldestFirst")}</button>
+      <button class="plain" onclick={() => (view.newestFirst = !view.newestFirst)}>{t(view.newestFirst ? "newestFirst" : "oldestFirst")}</button>
       {#if !local && downloadable.length}<button class="plain" onclick={downloadAll}><Icon name="downloads" />{t("downloadUnread", { n: downloadable.length })}</button>{/if}
       {#if unread.length}
         <button class="plain" onclick={() => run(() => api.markRead(unread.map((c) => c.id), true))}><Icon name="check" />{t("markAllRead")}</button>
@@ -166,6 +194,29 @@
   }
   .actions .main {
     max-width: 100%;
+  }
+  .author {
+    text-align: -webkit-match-parent;
+    text-align: match-parent;
+  }
+  .genres {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .genres > * {
+    min-height: 28px;
+    padding: 2px 11px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    font-size: 13px;
+    line-height: 22px;
+  }
+  .genres > span {
+    border-color: transparent;
+    background: var(--hover);
+    color: var(--soft);
   }
   .description {
     max-width: 68ch;

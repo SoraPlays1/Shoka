@@ -1,7 +1,8 @@
 <script lang="ts">
   import { api, coverUrl } from "../lib/api";
-  import { app, type Route } from "../lib/app.svelte";
+  import { app } from "../lib/app.svelte";
   import { i18n, t } from "../lib/i18n.svelte";
+  import type { Route } from "../lib/trail";
   import Icon from "./Icon.svelte";
 
   const places = $derived((["manga", "books", "browse", "updates", "history", "downloads", "anilist", "settings"] as const).filter((p) => p !== "anilist" || app.anilist?.available));

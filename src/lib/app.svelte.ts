@@ -2,24 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, type AniListStatus, type AppError, type NewRelease, type OnlineEvent, type Reading } from "./api";
 import { ask, asking } from "./ask.svelte";
 import { i18n, t, type Key } from "./i18n.svelte";
-
-export type Route =
-  | { page: "manga" }
-  | { page: "books" }
-  | { page: "browse"; tab?: "sources" | "extensions" }
-  | { page: "updates" }
-  | { page: "history" }
-  | { page: "downloads" }
-  | { page: "anilist" }
-  | { page: "settings" }
-  | { page: "manga-details"; id: number }
-  | { page: "search-all" }
-  | { page: "source"; id: string; name: string; hasLatest: boolean; query?: string }
-  | { page: "read-manga"; manga: number; chapter: number }
-  | { page: "read-book"; id: number };
-
-/** Sidebar sections. Going to one starts a new trail for the back button. */
-const TOP = ["manga", "books", "browse", "updates", "history", "downloads", "anilist", "settings"];
+import { browsedIn, follow, type Route } from "./trail";
 
 export interface BookView {
   layout: "pages" | "scroll";
@@ -58,7 +41,10 @@ export interface Toast {
 
 class AppState {
   settings = $state<Record<string, string>>({});
-  trail = $state<Route[]>([{ page: "manga" }]);
+  /** Routes are never changed, only replaced, so that pages can keep things by them. */
+  trail = $state.raw<Route[]>([{ page: "manga" }]);
+  /** Where the reader last was in Browse. */
+  private browsed: Route[] | null = null;
   toasts = $state<Toast[]>([]);
   checking = $state<{ done: number; total: number } | null>(null);
   /** Goes up whenever downloads move, so pages showing them can reload. */
@@ -96,8 +82,8 @@ class AppState {
     Object.assign(this.mangaView, parse(this.settings.manga_view));
     Object.assign(this.libraryView, parse(this.settings.library_view));
     Object.assign(this.autoScroll, parse(this.settings.auto_scroll));
-    const trail = parse(this.settings.last_place);
-    if (Array.isArray(trail) && trail.length && trail.every((r) => r && typeof r.page === "string")) this.trail = trail;
+    this.trail = parseTrail(this.settings.last_place) ?? this.trail;
+    this.browsed = browsedIn(this.trail) ?? parseTrail(this.settings.last_browse);
     await listen<OnlineEvent>("online", ({ payload }) => this.onOnline(payload));
     await listen("anilist", () => this.loadAniList());
     await this.loadAniList();
@@ -182,26 +168,36 @@ class AppState {
     this.autoScrollPaused = false;
     this.magnifier = { on: false, strip: 1 };
     this.reading = null;
-    if (TOP.includes(route.page)) this.trail = [route];
-    else this.trail.push(route);
+    this.trail = follow(this.trail, route, this.browsed);
     this.rememberPlace();
   }
 
   /** Swaps the current page, as when moving on to the next chapter. */
   replace(route: Route) {
-    this.trail[this.trail.length - 1] = route;
+    this.trail = [...this.trail.slice(0, -1), route];
     this.rememberPlace();
   }
 
   back() {
     this.reading = null;
-    if (this.trail.length > 1) this.trail.pop();
-    else this.trail = [{ page: "manga" }];
+    this.trail = this.trail.length > 1 ? this.trail.slice(0, -1) : [{ page: "manga" }];
     this.rememberPlace();
   }
 
   private rememberPlace() {
     api.setSetting("last_place", JSON.stringify(this.trail)).catch(() => {});
+    const browsed = browsedIn(this.trail);
+    if (browsed && browsed.at(-1) !== this.browsed?.at(-1)) this.rememberBrowsed(browsed);
+  }
+
+  private rememberBrowsed(trail: Route[] | null) {
+    this.browsed = trail;
+    api.setSetting("last_browse", trail && JSON.stringify(trail)).catch(() => {});
+  }
+
+  /** Lets Browse open at its list again if the source it would open at is gone. */
+  sourcesLeft(ids: string[]) {
+    if (this.browsed?.some((r) => r.page === "source" && !ids.includes(r.id))) this.rememberBrowsed(null);
   }
 
   async set(key: string, value: string | null) {
@@ -209,6 +205,8 @@ class AppState {
     else this.settings[key] = value;
     if (key === "language") i18n.use(value === "ar" ? "ar" : "en");
     if (key === "theme") this.applyTheme();
+    // The last source may be one the reader doesn't want to see any more.
+    if (key === "hide_adult" || key === "show_adult") this.rememberBrowsed(null);
     await api.setSetting(key, value);
   }
 
@@ -289,6 +287,11 @@ function parse(json: string | undefined) {
   } catch {
     return null;
   }
+}
+
+function parseTrail(json: string | undefined): Route[] | null {
+  const trail = parse(json);
+  return Array.isArray(trail) && trail.length && trail.every((r) => r && typeof r.page === "string") ? trail : null;
 }
 
 export const app = new AppState();

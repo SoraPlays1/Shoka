@@ -145,6 +145,12 @@ export const en = {
   status_cancelled: "Cancelled",
   status_on_hiatus: "On hiatus",
 
+  genre: "Genre",
+  allGenres: "All genres",
+  genresShared: "In several sources",
+  genresOther: "In one source",
+  moreOfGenre: "Show more {genre}",
+
   // Reading manga
   readingDirection: "Reading direction",
   readingDirectionText: "For manga you haven’t set one for.",
@@ -340,6 +346,7 @@ export const en = {
   error_source: "The source reported a problem.",
   error_site_check: "The site wants to check that you’re human. Open this source in Browse to do that, then try again.",
   error_site_refuses: "The site doesn’t let Shoka in, even though it opens in a browser. Try again later.",
+  error_no_genre: "This source can’t list that genre.",
   error_folder_in_use: "That folder can’t be used. Choose one without a Shoka library, outside the current one.",
   error_network: "Couldn’t connect. Check your internet connection and try again.",
   error_anilist_signed_out: "AniList has signed you out. Link your account again.",

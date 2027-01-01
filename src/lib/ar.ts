@@ -140,6 +140,12 @@ export const ar: Record<Key, Message> = {
   status_cancelled: "ملغاة",
   status_on_hiatus: "متوقفة مؤقتًا",
 
+  genre: "النوع",
+  allGenres: "كل الأنواع",
+  genresShared: "في عدة مصادر",
+  genresOther: "في مصدر واحد",
+  moreOfGenre: "عرض المزيد من {genre}",
+
   readingDirection: "اتجاه القراءة",
   readingDirectionText: "للمانجا التي لم تحدد لها اتجاهًا.",
   mode_rtl: "من اليمين إلى اليسار",
@@ -328,6 +334,7 @@ export const ar: Record<Key, Message> = {
   error_source: "أبلغ المصدر عن مشكلة.",
   error_site_check: "يريد الموقع التأكد من أنك إنسان. افتح هذا المصدر من صفحة التصفّح لإكمال ذلك، ثم أعد المحاولة.",
   error_site_refuses: "لا يسمح الموقع بدخول Shoka رغم أنه يُفتح في المتصفح. أعد المحاولة لاحقًا.",
+  error_no_genre: "لا يستطيع هذا المصدر عرض هذا النوع وحده.",
   error_folder_in_use: "لا يمكن استخدام هذا المجلد. اختر مجلدًا لا يحتوي على مكتبة Shoka وليس داخل المكتبة الحالية.",
   error_network: "تعذّر الاتصال. تحقق من الإنترنت ثم أعد المحاولة.",
   error_anilist_signed_out: "سجّل AniList خروجك. اربط حسابك من جديد.",

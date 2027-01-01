@@ -72,7 +72,7 @@ fn numbers(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
 }
 
 /// Lowercase and without the accents of languages written in Latin letters.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let fold = |c: char| match c {
         'à'..='å' | 'ā' | 'ă' | 'ą' | 'ạ' | 'ả' | 'ấ'..='ặ' => 'a',
         'ç' | 'ć' | 'č' => 'c',

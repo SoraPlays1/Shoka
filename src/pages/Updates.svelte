@@ -2,6 +2,7 @@
   import { api, type Update } from "../lib/api";
   import { app } from "../lib/app.svelte";
   import { i18n, t } from "../lib/i18n.svelte";
+  import { place } from "../lib/places.svelte";
   import Cover from "../parts/Cover.svelte";
   import Empty from "../parts/Empty.svelte";
   import Icon from "../parts/Icon.svelte";
@@ -12,6 +13,7 @@
     app.downloadsTick;
     api.updates().then((u) => (updates = u)).catch((e) => app.fail(e));
   });
+  const ready = $derived(!!updates?.length);
   const days = $derived(Object.entries(Object.groupBy(updates ?? [], (u) => i18n.day(u.chapter.found_at ?? 0))));
   const lastCheck = $derived(Number(app.settings.last_check ?? 0));
 
@@ -27,7 +29,7 @@
   }
 </script>
 
-<div class="page">
+<div class="page" {@attach place(ready)}>
   <div class="bar">
     <h1>{t("updates")}</h1>
     {#if app.checking?.total}<span class="soft small">{t("checkingProgress", { n: app.checking.done, total: app.checking.total })}</span>

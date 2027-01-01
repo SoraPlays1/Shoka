@@ -25,6 +25,8 @@ pub enum Error {
     SiteCheck(String),
     #[error("{0} refuses even after its check was passed")]
     SiteRefuses(String),
+    #[error("this source has no list for that genre")]
+    NoGenre,
     #[error("that folder already contains a Shoka library")]
     FolderInUse,
     #[error("no internet connection, or the site is not responding: {0}")]
@@ -60,6 +62,7 @@ impl Error {
             Error::Source(_) => "source",
             Error::SiteCheck(_) => "site_check",
             Error::SiteRefuses(_) => "site_refuses",
+            Error::NoGenre => "no_genre",
             Error::FolderInUse => "folder_in_use",
             Error::Network(_) => "network",
             Error::AniListSignedOut => "anilist_signed_out",

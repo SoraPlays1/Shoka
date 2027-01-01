@@ -5,6 +5,7 @@
   import { i18n, t } from "../lib/i18n.svelte";
   import { allowedSources, sourcesIn } from "../lib/sources";
   import Empty from "../parts/Empty.svelte";
+  import GenrePicker from "../parts/GenrePicker.svelte";
   import Icon from "../parts/Icon.svelte";
   import Shelf from "../parts/Shelf.svelte";
   import ShelfItem from "../parts/ShelfItem.svelte";
@@ -25,6 +26,12 @@
     return languages.includes(chosen) ? chosen : "";
   });
   const shown = $derived(sourcesIn(allowed, lang, i18n.lang));
+  const genres = $derived(
+    [
+      { name: t("genresShared"), genres: everywhere.genreGroups.shared },
+      { name: t("genresOther"), genres: everywhere.genreGroups.others },
+    ].filter((g) => g.genres.length),
+  );
   const nothing = $derived(everywhere.asked.length - everywhere.found.length - everywhere.failed.length);
   const columns = $derived(Math.max(1, Math.floor(width / COVER)));
   const inLibrary = (source: Source, item: BrowseEntry) => library.has(`${source.id} ${item.key}`);
@@ -40,7 +47,7 @@
       return app.fail(e);
     }
     const ids = (list: Source[]) => list.map((s) => s.id).join();
-    if (ids(shown) !== ids(everywhere.asked) || everywhere.clean !== app.hideAdult) everywhere.search(everywhere.query, shown);
+    if (ids(shown) !== ids(everywhere.wanted) || everywhere.clean !== app.hideAdult) everywhere.search(everywhere.query, shown);
   }
   load();
 
@@ -73,7 +80,7 @@
     if (await app.passCheck(site)) everywhere.retry(source);
     checking = false;
   }
-  const openSource = (s: Source) => app.go({ page: "source", id: s.id, name: s.name, hasLatest: s.has_latest, query: everywhere.query });
+  const openSource = (s: Source) => app.go({ page: "source", id: s.id, name: s.name, hasLatest: s.has_latest, query: everywhere.query, genre: everywhere.genre });
 </script>
 
 <div class="page" bind:this={page} onscroll={() => (everywhere.scroll = page.scrollTop)}>
@@ -90,6 +97,7 @@
       <input type="search" bind:value={query} placeholder={t("searchAll")} dir="auto" autofocus />
       <button class="icon" aria-label={t("search")} disabled={!shown.length}><Icon name="search" /></button>
     </form>
+    <GenrePicker groups={genres} genre={everywhere.genre} onpick={(genre) => everywhere.search(everywhere.query, shown, genre)} />
     {#if languages.length > 1}
       <select value={lang} onchange={(e) => setLanguage(e.currentTarget.value)} aria-label={t("language")}>
         <option value="">{t("allLanguages")}</option>

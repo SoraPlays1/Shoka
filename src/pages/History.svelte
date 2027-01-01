@@ -3,6 +3,7 @@
   import { app } from "../lib/app.svelte";
   import { ask } from "../lib/ask.svelte";
   import { i18n, t } from "../lib/i18n.svelte";
+  import { place } from "../lib/places.svelte";
   import Cover from "../parts/Cover.svelte";
   import Empty from "../parts/Empty.svelte";
   import Icon from "../parts/Icon.svelte";
@@ -10,6 +11,7 @@
   let entries = $state<HistoryEntry[] | null>(null);
   const load = () => api.history().then((h) => (entries = h)).catch((e) => app.fail(e));
   load();
+  const ready = $derived(!!entries?.length);
   const days = $derived(Object.entries(Object.groupBy(entries ?? [], (h) => i18n.day(h.read_at))));
 
   const read = (h: HistoryEntry) => app.go(h.kind === "book" ? { page: "read-book", id: h.item_id } : { page: "read-manga", manga: h.item_id, chapter: h.chapter_id! });
@@ -18,7 +20,7 @@
   }
 </script>
 
-<div class="page">
+<div class="page" {@attach place(ready)}>
   <div class="bar">
     <h1>{t("history")}</h1>
     {#if entries?.length}<button onclick={clear}>{t("clearHistory")}</button>{/if}

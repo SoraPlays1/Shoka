@@ -4,6 +4,7 @@
   import { api, type Book, type Group } from "../lib/api";
   import { app, codeText, type LibraryView } from "../lib/app.svelte";
   import { i18n, t } from "../lib/i18n.svelte";
+  import { keep, place } from "../lib/places.svelte";
   import { fold } from "../reader/book-text";
   import Empty from "../parts/Empty.svelte";
   import Groups from "../parts/Groups.svelte";
@@ -15,8 +16,10 @@
   let books = $state<Book[]>([]);
   let shelves = $state<Group[]>([]);
   let loaded = $state(false);
-  let selected = $state<number | null>(null);
-  let query = $state("");
+  const view = keep(() => {
+    const view = $state({ selected: null as number | null, query: "" });
+    return view;
+  });
   let details = $state<number | null>(null);
   let adding = $state(false);
   let dropping = $state(false);
@@ -59,8 +62,8 @@
       if (!report.added.length && !report.duplicates && !report.failed.length) app.say(t("noBooksFound"), true);
       // New books should be visible, so don't leave them hidden behind a shelf or a search.
       if (report.added.length) {
-        selected = null;
-        query = "";
+        view.selected = null;
+        view.query = "";
       }
     } catch (e) {
       app.fail(e);
@@ -77,19 +80,19 @@
     series: (a, b) => Number(!a.series) - Number(!b.series) || a.series.localeCompare(b.series, i18n.lang) || (a.series_index ?? 0) - (b.series_index ?? 0),
   };
   const shown = $derived.by(() => {
-    const q = fold(query).text.trim();
+    const q = fold(view.query).text.trim();
     return books
-      .filter((b) => (selected === null || b.shelves.includes(selected)) && (!q || fold(`${b.title} ${b.author} ${b.series}`).text.includes(q)))
+      .filter((b) => (view.selected === null || b.shelves.includes(view.selected)) && (!q || fold(`${b.title} ${b.author} ${b.series}`).text.includes(q)))
       .sort((a, b) => compare[app.libraryView.bookSort](a, b) || compare.title(a, b));
   });
   const current = $derived(books.find((b) => b.id === details));
 </script>
 
-<div class="page">
+<div class="page" {@attach place(books.length > 0)}>
   <div class="bar">
     <h1>{t("books")}</h1>
     {#if books.length}
-      <input type="search" bind:value={query} placeholder={t("searchBooks")} dir="auto" />
+      <input type="search" bind:value={view.query} placeholder={t("searchBooks")} dir="auto" />
       <select bind:value={app.libraryView.bookSort} onchange={() => app.saveView("library")} aria-label={t("sortBy")}>
         <option value="title">{t("sortTitle")}</option>
         <option value="author">{t("sortAuthor")}</option>
@@ -103,7 +106,7 @@
   </div>
 
   {#if books.length}
-    <Groups of="shelf" groups={shelves} total={books.length} bind:selected onchange={load} />
+    <Groups of="shelf" groups={shelves} total={books.length} bind:selected={view.selected} onchange={load} />
     {#if shown.length}
       <Shelf items={shown} key={(b) => b.id}>
         {#snippet item(b)}
@@ -111,7 +114,7 @@
         {/snippet}
       </Shelf>
     {:else}
-      <Empty title={t("nothingHere")} text={t(query ? "tryAnotherSearch" : "emptyShelf")} />
+      <Empty title={t("nothingHere")} text={t(view.query ? "tryAnotherSearch" : "emptyShelf")} />
     {/if}
   {:else if loaded}
     <Empty title={t("noBooks")} text={t("noBooksText")}>

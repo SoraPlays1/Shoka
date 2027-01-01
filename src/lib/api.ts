@@ -176,6 +176,19 @@ export interface BrowseEntry {
   unknown: boolean;
 }
 
+/** `name` is what the site calls them, such as "Genre" or "Theme". */
+export interface GenreGroup {
+  name: string;
+  genres: string[];
+}
+
+/** What a source can list by genre. `latest` and `search` say whether a genre goes together with those. */
+export interface Genres {
+  groups: GenreGroup[];
+  latest: boolean;
+  search: boolean;
+}
+
 /** `unsaid` is when its source doesn't say. */
 export type Verdict = "fine" | "adult" | "unsaid";
 
@@ -282,8 +295,9 @@ export const api = {
   extensions: () => invoke<Extension[]>("extensions"),
   changeExtensions: (ids: string[], action: "install" | "update" | "uninstall") => invoke<void>("change_extensions", { ids, action }),
   sources: () => invoke<Source[]>("sources"),
-  browse: (source: string, kind: "popular" | "latest" | "search", query: string, page: number) =>
-    invoke<{ items: BrowseEntry[]; has_next: boolean; unsaid: number }>("browse", { source, kind, query, page }),
+  browse: (source: string, kind: "popular" | "latest" | "search", query: string, genre: string, page: number) =>
+    invoke<{ items: BrowseEntry[]; has_next: boolean; unsaid: number }>("browse", { source, kind, query, genre: genre || null, page }),
+  genres: (source: string) => invoke<Genres>("genres", { source }),
   lookAt: (source: string, item: BrowseEntry) => invoke<Verdict>("look_at", { source, key: item.key, title: item.title }),
   passSiteCheck: (site: string, title: string, browser: string) => invoke<boolean>("pass_site_check", { site, title, browser }),
   openSourceManga: (source: string, sourceName: string, key: string, title: string) =>

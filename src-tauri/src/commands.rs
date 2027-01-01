@@ -10,7 +10,7 @@ use shoka_core::library::{Group, GroupKind, HistoryEntry};
 use shoka_core::manga::{Chapter, Download, Manga, Update};
 use shoka_core::online::{BrowseResult, Verdict};
 use shoka_core::release::NewRelease;
-use shoka_core::sources::{BrowseKind, Source, Sources};
+use shoka_core::sources::{BrowseKind, Genres, Source, Sources};
 use shoka_core::{Error, Library, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -22,7 +22,7 @@ type S<'a> = State<'a, App>;
 
 /// Settings the interface may write directly. The rest have commands of their own because changing them does work.
 const PLAIN_SETTINGS: &[&str] =
-    &["theme", "language", "show_adult", "hide_adult", "last_place", "book_view", "manga_view", "library_view", "auto_scroll", "discord"];
+    &["theme", "language", "show_adult", "hide_adult", "last_place", "last_browse", "book_view", "manga_view", "library_view", "auto_scroll", "discord"];
 
 /// Runs slow file work away from the threads that keep the app responsive.
 async fn file_work<T: Send + 'static>(app: &App, f: impl FnOnce(Arc<Library>) -> Result<T> + Send + 'static) -> Result<T> {
@@ -313,8 +313,12 @@ async fn sources(app: S<'_>) -> Result<Vec<Source>> {
     app.engine.list().await
 }
 #[tauri::command]
-async fn browse(app: S<'_>, source: String, kind: BrowseKind, query: String, page: u32) -> Result<BrowseResult> {
-    app.online.browse(&source, kind, &query, page).await
+async fn browse(app: S<'_>, source: String, kind: BrowseKind, query: String, genre: Option<String>, page: u32) -> Result<BrowseResult> {
+    app.online.browse(&source, kind, &query, genre.as_deref(), page).await
+}
+#[tauri::command]
+async fn genres(app: S<'_>, source: String) -> Result<Genres> {
+    app.online.genres(&source).await
 }
 /// Whether a title from a source is 18+, for the ones `browse` couldn't tell.
 #[tauri::command]
@@ -466,6 +470,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'st
         change_extensions,
         sources,
         browse,
+        genres,
         look_at,
         pass_site_check,
         open_source_manga,

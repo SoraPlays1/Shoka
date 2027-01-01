@@ -5,7 +5,7 @@ use crate::comics;
 use crate::error::{Error, Result};
 use crate::library::Library;
 use crate::manga::LOCAL;
-use crate::sources::{BrowseKind, MangaRef, Rating, Sources};
+use crate::sources::{BrowseKind, Genres, MangaRef, Rating, Sources};
 use crate::util::{free_path, now, safe_name, sniff_image};
 use futures_util::StreamExt;
 use rusqlite::{params, OptionalExtension};
@@ -100,17 +100,27 @@ impl Online {
         Online { lib, sources, pages: Mutex::default(), queue: Notify::new(), checking: AtomicBool::new(false), notify: Box::new(notify) }
     }
 
-    pub async fn browse(&self, source: &str, kind: BrowseKind, query: &str, page: u32) -> Result<BrowseResult> {
+    /// The genres to choose from in a source.
+    pub async fn genres(&self, source: &str) -> Result<Genres> {
+        let mut genres = self.sources.genres(source).await?;
+        if self.lib.hides_adult()? {
+            genres.groups.iter_mut().for_each(|g| g.genres.retain(|name| !is_adult_tag(name)));
+            genres.groups.retain(|g| !g.genres.is_empty());
+        }
+        Ok(genres)
+    }
+
+    pub async fn browse(&self, source: &str, kind: BrowseKind, query: &str, genre: Option<&str>, page: u32) -> Result<BrowseResult> {
         let clean = self.lib.hides_adult()?;
         let mut rating = Rating::Mixed;
         if clean {
             let from = self.sources.list().await?.into_iter().find(|s| s.id == source);
-            if from.as_ref().is_some_and(|s| s.all_adult) {
+            if from.as_ref().is_some_and(|s| s.all_adult) || genre.is_some_and(is_adult_tag) {
                 return Ok(BrowseResult { items: vec![], has_next: false, unsaid: 0 });
             }
             rating = from.map_or(rating, |s| s.rating);
         }
-        let result = self.sources.browse(source, kind, query, page, clean).await?;
+        let result = self.sources.browse(source, kind, query, genre, page, clean).await?;
         // Sites without an end give empty pages forever.
         let mut out = BrowseResult { has_next: result.has_next && !result.items.is_empty(), items: vec![], unsaid: 0 };
         let db = self.lib.db();
@@ -173,7 +183,8 @@ impl Online {
         let fetched = self.sources.fetch(&manga).await?;
         self.lib.save_details(id, &fetched.details)?;
         self.lib.remember_tags(&manga.source_id, &manga.key, &manga.title, &fetched.details.genres)?;
-        let new = self.lib.save_chapters(id, &fetched.chapters)?;
+        // A site that suddenly has no chapters is more likely in trouble than out of them, so the known ones stay.
+        let new = if fetched.chapters.is_empty() { 0 } else { self.lib.save_chapters(id, &fetched.chapters)? };
         let wanted = renew_cover || self.lib.manga(id)?.cover.is_none();
         if let Some(reference) = fetched.thumbnail.filter(|_| wanted) {
             // A missing cover is no reason to fail the refresh.
@@ -398,7 +409,7 @@ mod tests {
     use crate::library::testing::{library, TestLibrary};
     use crate::manga::{ChapterDetails, MangaDetails};
     use crate::samples::page_png;
-    use crate::sources::{BrowseItem, BrowsePage, FetchedManga, Source};
+    use crate::sources::{BrowseItem, BrowsePage, FetchedManga, GenreGroup, Source};
     use async_trait::async_trait;
 
     #[derive(Default)]
@@ -427,7 +438,11 @@ mod tests {
             };
             Ok(vec![source("7", Rating::Mixed), source("1", Rating::Everyone), source("18", Rating::Mixed)])
         }
-        async fn browse(&self, _: &str, _: BrowseKind, _: &str, _: u32, clean: bool) -> Result<BrowsePage> {
+        async fn genres(&self, _: &str) -> Result<Genres> {
+            let group = |name: &str, genres: &[&str]| GenreGroup { name: name.into(), genres: genres.iter().map(|g| g.to_string()).collect() };
+            Ok(Genres { groups: vec![group("Genre", &["Action", "Smut", "Drama"]), group("18+", &["Hentai"])], latest: true, search: true })
+        }
+        async fn browse(&self, _: &str, _: BrowseKind, _: &str, _: Option<&str>, _: u32, clean: bool) -> Result<BrowsePage> {
             let item = |key: &str| BrowseItem { key: key.into(), title: key.into(), thumbnail: None, adult: key.contains("marked") };
             let shelf = self.shelf.lock().unwrap();
             if shelf.is_empty() {
@@ -480,7 +495,7 @@ mod tests {
     #[tokio::test]
     async fn browsing_shows_what_is_already_in_the_library() {
         let (_t, _, online, _) = setup(1);
-        let page = online.browse("7", BrowseKind::Popular, "", 1).await.unwrap();
+        let page = online.browse("7", BrowseKind::Popular, "", None, 1).await.unwrap();
         assert_eq!(page.items.iter().map(|i| i.in_library).collect::<Vec<_>>(), [true, false]);
     }
 
@@ -488,7 +503,7 @@ mod tests {
         &[("/fine", &["Action", "Mature"]), ("/adult", &["Romance", "Smut"]), ("/marked", &["Action"]), ("/untagged", &[]), ("/drama", &["Drama"])];
 
     async fn seen(online: &Online, source: &str) -> (Vec<(String, bool)>, usize) {
-        let page = online.browse(source, BrowseKind::Popular, "", 1).await.unwrap();
+        let page = online.browse(source, BrowseKind::Popular, "", None, 1).await.unwrap();
         (page.items.into_iter().map(|i| (i.key, i.unknown)).collect(), page.unsaid)
     }
     fn keys(of: &[(&str, bool)]) -> Vec<(String, bool)> {
@@ -554,8 +569,21 @@ mod tests {
         assert_eq!(online.look_at("1", "/untagged", "Untagged").await.unwrap(), Verdict::Fine);
         assert_eq!(online.look_at("1", "/adult", "Adult").await.unwrap(), Verdict::Adult, "but not blindly");
         assert_eq!(seen(&online, "1").await, (keys(&[("/fine", true), ("/untagged", false), ("/drama", true)]), 0));
-        let page = online.browse("18", BrowseKind::Popular, "", 1).await.unwrap();
+        let page = online.browse("18", BrowseKind::Popular, "", None, 1).await.unwrap();
         assert!(page.items.is_empty() && !page.has_next);
+    }
+
+    #[tokio::test]
+    async fn adult_genres_are_left_out_too() {
+        let (t, site, online, _) = setup(1);
+        *site.shelf.lock().unwrap() = SHELF.to_vec();
+        let genres = || async { online.genres("7").await.unwrap().groups.into_iter().map(|g| g.genres).collect::<Vec<_>>() };
+        assert_eq!(genres().await, [vec!["Action", "Smut", "Drama"], vec!["Hentai"]]);
+        t.lib.set_setting("hide_adult", Some("yes")).unwrap();
+        assert_eq!(genres().await, [["Action", "Drama"]]);
+        let count = |genre| online.browse("7", BrowseKind::Popular, "", Some(genre), 1);
+        assert_eq!(count("Smut").await.unwrap().items.len(), 0);
+        assert_eq!(count("Drama").await.unwrap().items.len(), 4);
     }
 
     #[tokio::test]
@@ -577,6 +605,18 @@ mod tests {
         assert_eq!(online.page_count(chapter).await.unwrap(), 3);
         assert_eq!(online.page(chapter, 1).await.unwrap(), (page_png(2, [90, 90, 90]), "image/png"));
         assert_eq!(site.page_lists.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_manga_without_chapters_still_has_details() {
+        let (t, site, online, id) = setup(0);
+        online.refresh(id).await.unwrap();
+        assert_eq!((t.lib.manga(id).unwrap().genres, t.lib.chapters(id).unwrap().len()), (vec!["Drama".to_string()], 0));
+        site.chapters.store(2, Ordering::SeqCst);
+        online.refresh(id).await.unwrap();
+        site.chapters.store(0, Ordering::SeqCst);
+        online.refresh(id).await.unwrap();
+        assert_eq!(t.lib.chapters(id).unwrap().len(), 2, "the ones known before stay");
     }
 
     #[tokio::test]

@@ -46,7 +46,7 @@
       {:else if route.page === "settings"}<Settings />
       {:else if route.page === "manga-details"}{#key route.id}<MangaDetails id={route.id} />{/key}
       {:else if route.page === "search-all"}<SearchAll />
-      {:else if route.page === "source"}{#key route.id}<SourcePage id={route.id} name={route.name} hasLatest={route.hasLatest} searchFor={route.query} />{/key}
+      {:else if route.page === "source"}{#key route}<SourcePage {route} />{/key}
       {:else}<MangaLibrary />{/if}
     </main>
   </div>

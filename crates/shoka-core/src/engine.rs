@@ -1,14 +1,14 @@
 //! Downloads, runs and talks to the engine: Suwayomi-Server on a private copy of Java (see ADRs 0001 and 0004).
 
-mod own_filter;
+mod filters;
 
-use self::own_filter::OwnFilter;
+use self::filters::Filters;
 use crate::adult::{is_adult_site, is_adult_tag, is_adult_title};
 use crate::download::download;
 use crate::error::{Error, Result};
 use crate::manga::{ChapterDetails, MangaDetails};
 use crate::site_check::{self, Desk, SiteChecks};
-use crate::sources::{BrowseItem, BrowseKind, BrowsePage, FetchedManga, MangaRef, Rating, Source, Sources};
+use crate::sources::{BrowseItem, BrowseKind, BrowsePage, FetchedManga, Genres, MangaRef, Rating, Source, Sources};
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde::Serialize;
@@ -317,6 +317,10 @@ impl Engine {
         Ok(())
     }
 
+    async fn filters(&self, client: &Client, source: &str) -> Result<Filters> {
+        Ok(Filters::read(&client.query(filters::QUERY, json!({ "id": source })).await?["source"]["filters"]))
+    }
+
     /// The engine's own number for a manga, which changes if the engine is reinstalled.
     async fn manga_id(&self, client: &Client, manga: &MangaRef) -> Result<i64> {
         let query = "query ($source: LongString!, $url: String!) { mangas(condition: { sourceId: $source, url: $url }) { nodes { id } } }";
@@ -354,26 +358,34 @@ impl Sources for Engine {
         Ok(out)
     }
 
-    async fn browse(&self, source: &str, kind: BrowseKind, search: &str, page: u32, clean: bool) -> Result<BrowsePage> {
+    async fn genres(&self, source: &str) -> Result<Genres> {
+        Ok(self.filters(&self.client().await?, source).await?.genres())
+    }
+
+    async fn browse(&self, source: &str, kind: BrowseKind, search: &str, genre: Option<&str>, page: u32, clean: bool) -> Result<BrowsePage> {
         let client = self.client().await?;
-        let mut own = None;
-        if clean {
-            // Without an answer, each title is looked at instead.
-            let filters = client.query(own_filter::QUERY, json!({ "id": source })).await.unwrap_or_default();
-            own = OwnFilter::find(&filters["source"]["filters"]).and_then(|f| f.input(source, kind, search, page));
-        }
-        let clean = own.is_some();
         let query = "mutation ($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { hasNextPage mangas { url title thumbnailUrl genre } } }";
-        let kind = match kind {
-            BrowseKind::Popular => "POPULAR",
-            BrowseKind::Latest => "LATEST",
-            BrowseKind::Search => "SEARCH",
-        };
-        let mut input = json!({ "source": source, "type": kind, "page": page });
-        if kind == "SEARCH" {
-            input["query"] = search.into();
+        let mut filters = Filters::default();
+        if genre.is_some() {
+            filters = self.filters(&client, source).await?;
+            if filters.genres().groups.is_empty() {
+                // Some only find out what genres their site has while fetching something from it.
+                client.query(query, json!({ "input": { "source": source, "type": "POPULAR", "page": 1 } })).await?;
+                filters = self.filters(&client, source).await?;
+            }
+        } else if clean {
+            // Without an answer, each title is looked at instead.
+            filters = self.filters(&client, source).await.unwrap_or_default();
         }
-        let data = client.query(query, json!({ "input": own.unwrap_or(input) })).await?;
+        let ask = filters.ask(kind, search, genre, clean)?;
+        let clean = ask.as_ref().is_some_and(|a| a.clean);
+        let input = match (ask, kind) {
+            (Some(ask), _) => json!({ "source": source, "type": "SEARCH", "query": ask.search, "page": page, "filters": ask.changes }),
+            (None, BrowseKind::Popular) => json!({ "source": source, "type": "POPULAR", "page": page }),
+            (None, BrowseKind::Latest) => json!({ "source": source, "type": "LATEST", "page": page }),
+            (None, BrowseKind::Search) => json!({ "source": source, "type": "SEARCH", "query": search, "page": page }),
+        };
+        let data = client.query(query, json!({ "input": input })).await?;
         let result = &data["fetchSourceManga"];
         Ok(BrowsePage {
             items: list(&result["mangas"])
@@ -399,10 +411,14 @@ impl Sources for Engine {
     async fn fetch(&self, manga: &MangaRef) -> Result<FetchedManga> {
         let client = self.client().await?;
         let id = self.manga_id(&client, manga).await?;
-        let query = "mutation ($id: Int!) { fetchMangaAndChapters(input: { id: $id, fetchManga: true, fetchChapters: true }) {
+        let query = "mutation ($id: Int!, $chapters: Boolean!) { fetchMangaAndChapters(input: { id: $id, fetchManga: true, fetchChapters: $chapters }) {
             manga { title author artist description status genre thumbnailUrl }
             chapters { url name chapterNumber scanlator uploadDate sourceOrder } } }";
-        let data = client.query(query, json!({ "id": id })).await?;
+        let data = match client.query(query, json!({ "id": id, "chapters": true })).await {
+            // To the engine this is a failure, and then it doesn't tell the rest either.
+            Err(Error::Source(e)) if e == "No chapters found" => client.query(query, json!({ "id": id, "chapters": false })).await?,
+            answer => answer?,
+        };
         let m = &data["fetchMangaAndChapters"]["manga"];
         let mut chapters: Vec<&Value> = list(&data["fetchMangaAndChapters"]["chapters"]).collect();
         chapters.sort_by_key(|c| c["sourceOrder"].as_i64());
@@ -672,7 +688,7 @@ mod tests {
         std::fs::write(chapter.join("2.png"), crate::samples::page_png(2, [90, 90, 90])).unwrap();
 
         let engine = Engine::new(dir, std::env::var_os("SHOKA_EXE").unwrap_or_default().into());
-        let page = engine.browse("0", BrowseKind::Popular, "", 1, false).await.unwrap();
+        let page = engine.browse("0", BrowseKind::Popular, "", None, 1, false).await.unwrap();
         let item = page.items.iter().find(|i| i.title == "Test Manga").unwrap();
         let manga = MangaRef { source_id: "0".into(), key: item.key.clone(), title: item.title.clone() };
         let fetched = engine.fetch(&manga).await.unwrap();
@@ -685,6 +701,8 @@ mod tests {
         assert_eq!(engine.add_repo("http://127.0.0.1:9/none").await.unwrap_err().code(), "network");
         assert_eq!(engine.add_repo("http://127.0.0.1:9/index.json").await.unwrap_err().code(), "source");
         assert_eq!(engine.tags(&manga).await.unwrap(), Vec::<String>::new());
+        assert!(engine.genres("0").await.unwrap().groups.is_empty());
+        assert_eq!(engine.browse("0", BrowseKind::Popular, "", Some("Action"), 1, false).await.unwrap_err().code(), "no_genre");
 
         // A site that wants its check first, the way Cloudflare does it.
         let site = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

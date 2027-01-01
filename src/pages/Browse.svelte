@@ -4,6 +4,7 @@
   import { app } from "../lib/app.svelte";
   import { ask } from "../lib/ask.svelte";
   import { i18n, t } from "../lib/i18n.svelte";
+  import { place } from "../lib/places.svelte";
   import { allowedSources, sourcesIn } from "../lib/sources";
   import Empty from "../parts/Empty.svelte";
   import Icon from "../parts/Icon.svelte";
@@ -90,6 +91,7 @@
     try {
       await api.changeExtensions(ids, action);
       extensions = await api.extensions();
+      if (action === "uninstall") app.sourcesLeft((await api.sources()).map((s) => s.id));
     } catch (e) {
       app.fail(e);
     } finally {
@@ -109,6 +111,7 @@
   // A remembered language may have left with its extension.
   const sourceLang = $derived(sourceLanguages.includes(app.libraryView.sourceLang) ? app.libraryView.sourceLang : "");
   const shownSources = $derived(sourcesIn(visibleSources, sourceLang, i18n.lang).filter((s) => s.name.toLowerCase().includes(query.trim().toLowerCase())));
+  const ready = $derived(!!(tab === "sources" ? sources : extensions));
   const badge = (rating: Rating) => (rating === "adult" ? "18+" : rating === "mixed" ? t("adultSome") : "");
 </script>
 
@@ -119,7 +122,7 @@
   <p class="soft small note">{t("adultHidden", { n })} <button class="plain small" onclick={() => app.go({ page: "settings" })}>{t("settings")}</button></p>
 {/snippet}
 
-<div class="page">
+<div class="page" {@attach place(ready)}>
   <div class="bar">
     <h1>{t("browse")}</h1>
     {#if engine?.installed}
